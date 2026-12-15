@@ -1,0 +1,51 @@
+"""Copy the map thumbnails out of YOUR installed game (read-only) into web/maps/.
+They're the game's art, so they aren't committed to this repo."""
+import os, re, struct, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from steampaths import game_dir  # noqa: E402
+MAPS = ["street", "firm", "district", "pipes"]
+
+
+def pck_index(path):
+    f = open(path, "rb")
+    magic, fmt, _ma, _mi, _pa, _flags, base, diroff = struct.unpack("<4sIIIIIQQ", f.read(40))
+    if magic != b"GDPC":
+        raise ValueError("not a Godot pck")
+    f.seek(diroff)
+    (n,) = struct.unpack("<I", f.read(4))
+    for _ in range(n):
+        (ln,) = struct.unpack("<I", f.read(4))
+        name = f.read(ln).rstrip(b"\0").decode()
+        off, size = struct.unpack("<QQ", f.read(16))
+        f.read(20)  # md5 + flags
+        yield name, off + base, size
+
+
+def extract(out_dir=os.path.join(HERE, "web", "maps")):
+    gd = game_dir()
+    pcks = [os.path.join(gd, p) for p in os.listdir(gd) if p.endswith(".pck")] if gd else []
+    if not pcks:
+        print("Standard Procedures install not found; map thumbnails skipped", file=sys.stderr)
+        return 0
+    os.makedirs(out_dir, exist_ok=True)
+    got = 0
+    with open(pcks[0], "rb") as f:
+        for name, off, size in pck_index(pcks[0]):
+            m = re.fullmatch(r"\.godot/imported/(%s)\.png-[0-9a-f]+\.ctex" % "|".join(MAPS), name)
+            if not m:
+                continue
+            f.seek(off)
+            blob = f.read(size)
+            i = blob.find(b"RIFF")  # Godot ctex embeds a lossless WebP; keep only the first (full-size) mip
+            if i < 0:
+                continue
+            (riff,) = struct.unpack("<I", blob[i + 4:i + 8])
+            open(os.path.join(out_dir, m.group(1) + ".webp"), "wb").write(blob[i:i + 8 + riff])
+            got += 1
+    return got
+
+
+if __name__ == "__main__":
+    print(f"extracted {extract()} map thumbnails")

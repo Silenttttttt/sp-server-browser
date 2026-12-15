@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SP Server Browser</title>
+<style>
+:root{
+  --bg:#0b0b0c; --panel:#121214; --panel2:#18181b; --line:#26262b; --text:#ececec; --dim:#8b8b93; --faint:#55555c;
+  --red:#e0141b; --red2:#8f0e12; --redglow:rgba(224,20,27,.35);
+  --t0:#35d06a; --t1:#b8d23a; --t2:#f0a52a; --t3:#e5484d; --friend:#1fbf5a; --fav:#ffcc33;
+  --font:"Roboto Condensed","Noto Sans",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.35 var(--font);overflow:hidden}
+body{background:
+  radial-gradient(1200px 500px at 85% -10%, rgba(224,20,27,.18), transparent 60%),
+  repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px), var(--bg)}
+button{font:inherit;color:inherit;cursor:pointer}
+input,select{font:inherit;color:var(--text)}
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:#2c2c31;border-radius:6px} ::-webkit-scrollbar-track{background:transparent}
+
+.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+header{display:flex;align-items:center;gap:18px;padding:12px 18px;border-bottom:1px solid var(--line);background:linear-gradient(#141416,#0f0f11)}
+.logo{font-weight:800;letter-spacing:.5px;font-size:22px;line-height:1;text-transform:lowercase;color:var(--red);text-shadow:0 0 18px var(--redglow);white-space:nowrap}
+.logo small{display:block;font-size:11px;letter-spacing:3px;color:var(--dim);text-transform:uppercase;font-weight:600;margin-top:3px;text-shadow:none}
+.stats{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:12px;color:var(--dim);white-space:nowrap}
+.chip b{color:var(--text);font-size:14px;margin-right:3px}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint)} .dot.on{background:var(--t0);box-shadow:0 0 8px var(--t0)}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:8px 14px;font-weight:600;letter-spacing:.3px;transition:.12s}
+.btn:hover{border-color:#3a3a41;background:#1e1e22}
+.btn.primary{background:linear-gradient(var(--red),var(--red2));border-color:var(--red);color:#fff;box-shadow:0 0 0 0 var(--redglow)}
+.btn.primary:hover{box-shadow:0 0 18px var(--redglow)}
+.btn:disabled{opacity:.45;cursor:default}
+.refresh{display:flex;align-items:center;gap:10px}
+.ring{width:30px;height:30px;position:relative}
+.ring svg{transform:rotate(-90deg)}
+.ring span{position:absolute;inset:0;display:grid;place-items:center;font-size:10px;color:var(--dim)}
+.spin{animation:spin 0.8s linear infinite} @keyframes spin{to{transform:rotate(360deg)}}
+
+.main{display:grid;grid-template-columns:250px 1fr 340px;min-height:0}
+aside{border-right:1px solid var(--line);padding:14px;overflow:auto;background:rgba(18,18,20,.7)}
+aside h4{margin:16px 0 8px;font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase}
+aside h4:first-child{margin-top:0}
+.search{position:relative}
+.search input{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:9px 10px 9px 30px;outline:none}
+.search input:focus{border-color:var(--red)}
+.search:before{content:"⌕";position:absolute;left:10px;top:6px;color:var(--dim);font-size:17px}
+.toggles{display:flex;flex-wrap:wrap;gap:6px}
+.tg{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--dim);user-select:none}
+.tg.on{color:#fff;border-color:var(--red);background:rgba(224,20,27,.16)}
+.tg .n{color:var(--faint);margin-left:4px;font-size:11px}
+.tg.on .n{color:#ffb3b5}
+.tg.t0.on{border-color:var(--t0);background:rgba(53,208,106,.13)} .tg.t1.on{border-color:var(--t1);background:rgba(184,210,58,.13)}
+.tg.t2.on{border-color:var(--t2);background:rgba(240,165,42,.13)} .tg.t3.on{border-color:var(--t3);background:rgba(229,72,77,.13)}
+.check{display:flex;align-items:center;gap:8px;padding:4px 0;color:#cfcfd4;cursor:pointer;user-select:none}
+.check input{accent-color:var(--red);width:15px;height:15px}
+.range{display:flex;align-items:center;gap:8px} .range input{flex:1;accent-color:var(--red)}
+select.sel{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 8px}
+.link{background:none;border:none;color:var(--dim);padding:0;font-size:12px;text-decoration:underline}
+
+section.list{display:flex;flex-direction:column;min-height:0}
+.listhead,.row{display:grid;grid-template-columns:28px 74px minmax(180px,1fr) 128px 84px 98px 112px 64px;align-items:center;gap:10px;padding:0 14px}
+.listhead{height:36px;border-bottom:1px solid var(--line);font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);background:var(--panel)}
+.listhead div{cursor:pointer;user-select:none;white-space:nowrap}
+.listhead div.active{color:#fff} .listhead div.active:after{content:" ▾";color:var(--red)} .listhead div.active.asc:after{content:" ▴"}
+.rows{overflow:auto;flex:1}
+.row{height:58px;border-bottom:1px solid #18181b;cursor:pointer;position:relative}
+.row:hover{background:#151518}
+.row.sel{background:linear-gradient(90deg,rgba(224,20,27,.22),rgba(224,20,27,.05));box-shadow:inset 3px 0 0 var(--red)}
+.row.friend{box-shadow:inset 3px 0 0 var(--friend)}
+.row.full{opacity:.55}
+.star{color:var(--faint);font-size:17px;background:none;border:none;padding:0}
+.star.on{color:var(--fav);text-shadow:0 0 10px rgba(255,204,51,.5)}
+.thumb{width:74px;height:42px;border-radius:5px;background:#222 center/cover;image-rendering:pixelated;border:1px solid #2a2a2f;position:relative;overflow:hidden}
+.thumb.none{display:grid;place-items:center;color:var(--faint);font-size:10px;letter-spacing:1px}
+.name{min-width:0}
+.name .t{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name .s{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
+.tag{font-size:10px;font-weight:700;letter-spacing:.8px;padding:1px 6px;border-radius:4px;border:1px solid var(--line);color:#cfcfd4;background:#1b1b1f}
+.tag.lock{border-color:#6b4b10;color:#f0b440;background:#2a1f08}
+.tag.fr{border-color:#155c31;color:#6fe39a;background:#0d2617}
+.tag.new{border-color:#1f4f8f;color:#8fc2ff;background:#0c1b30}
+.mode{font-weight:700;font-size:12px;letter-spacing:.6px;text-transform:uppercase}
+.mode.none,.status.idle{color:var(--faint);font-weight:400}
+.players{font-variant-numeric:tabular-nums}
+.players .num{font-weight:700} .players .lim{color:var(--dim)}
+.delta{font-size:11px;margin-left:4px} .delta.up{color:var(--t0)} .delta.down{color:var(--t3)}
+.bar{height:4px;background:#26262b;border-radius:3px;margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#c2161b,#ff4a4f)}
+.status{font-size:13px} .status.ns{color:var(--t0)}
+.sig{display:flex;align-items:flex-end;gap:2px;height:16px}
+.sig i{width:4px;background:#2c2c31;border-radius:1px}
+.sig i:nth-child(1){height:5px}.sig i:nth-child(2){height:9px}.sig i:nth-child(3){height:12px}.sig i:nth-child(4){height:16px}
+.dist{display:flex;align-items:center;gap:8px}
+.dist .l{font-size:12px;line-height:1.1} .dist .l small{display:block;color:var(--dim);font-size:11px}
+.lang{font-size:12px;font-weight:700;color:#cfcfd4}
+.empty{padding:60px 20px;text-align:center;color:var(--dim)}
+.err{margin:14px;padding:12px 14px;border:1px solid #6b1a1d;background:#220b0c;border-radius:8px;color:#ffb3b5}
+
+.detail{border-left:1px solid var(--line);background:rgba(18,18,20,.85);overflow:auto;display:flex;flex-direction:column}
+.hero{height:170px;background:#1a1a1d center/cover;image-rendering:pixelated;position:relative;flex:none}
+.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 30%,rgba(11,11,12,.95))}
+.hero .ttl{position:absolute;left:16px;right:16px;bottom:12px;z-index:1}
+.hero .ttl h2{margin:0;font-size:22px;line-height:1.1;word-break:break-word}
+.hero .ttl div{color:var(--dim);font-size:12px;margin-top:4px;letter-spacing:1px;text-transform:uppercase}
+.dbody{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:13px}
+.kv div:nth-child(odd){color:var(--dim)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions .btn.primary{grid-column:1/-1;padding:12px;font-size:16px}
+.raw{font:12px/1.4 ui-monospace,monospace;background:#0e0e10;border:1px solid var(--line);border-radius:7px;padding:8px 10px;color:#a9a9b1;white-space:pre-wrap;word-break:break-all}
+details summary{cursor:pointer;color:var(--dim);font-size:12px;letter-spacing:1px;text-transform:uppercase}
+.note{font-size:12px;color:var(--dim)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(30px);opacity:0;background:#1d1d21;border:1px solid #33333a;border-left:3px solid var(--red);padding:10px 16px;border-radius:8px;transition:.2s;z-index:9;max-width:80vw}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+kbd{font:11px ui-monospace,monospace;border:1px solid #3a3a41;border-bottom-width:2px;border-radius:4px;padding:0 4px;color:#cfcfd4}
+.keys{font-size:12px;color:var(--faint);line-height:2}
+@media (max-width:1250px){.main{grid-template-columns:220px 1fr}.detail{display:none}.detail.open{display:flex;position:fixed;right:0;top:57px;bottom:0;width:340px;z-index:5;box-shadow:-20px 0 40px rgba(0,0,0,.6)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">standard procedures<small>Server browser</small></div>
+    <div class="stats" id="stats"></div>
+    <div class="spacer"></div>
+    <span class="pill" title="Is the game running right now?"><span class="dot" id="gameDot"></span><span id="gameTxt">Game</span></span>
+    <button class="btn" id="quickBtn" title="Join the best open lobby for you (closest, most players, not locked) [Q]">⚡ Quick join</button>
+    <div class="refresh">
+      <div class="ring" title="Next auto-refresh"><svg width="30" height="30"><circle cx="15" cy="15" r="12" stroke="#26262b" stroke-width="3" fill="none"/><circle id="ringArc" cx="15" cy="15" r="12" stroke="#e0141b" stroke-width="3" fill="none" stroke-dasharray="75.4" stroke-dashoffset="0" stroke-linecap="round"/></svg><span id="ringTxt"></span></div>
+      <button class="btn primary" id="refreshBtn" title="Refresh now [R]">⟳ Refresh</button>
+    </div>
+  </header>
+  <div class="main">
+    <aside>
+      <h4>Search</h4>
+      <div class="search"><input id="q" placeholder="Name, mode, map, friend…  [ / ]" autocomplete="off"></div>
+      <h4>Distance</h4>
+      <div class="toggles" id="tiers"></div>
+      <h4>Mode</h4>
+      <div class="toggles" id="modes"></div>
+      <h4>Map</h4>
+      <div class="toggles" id="maps"></div>
+      <h4>Language</h4>
+      <div class="toggles" id="langs"></div>
+      <h4>Show</h4>
+      <label class="check"><input type="checkbox" id="hideFull"> Hide full lobbies</label>
+      <label class="check"><input type="checkbox" id="hideLocked"> Hide password lobbies</label>
+      <label class="check"><input type="checkbox" id="notStarted"> Not started only</label>
+      <label class="check"><input type="checkbox" id="favOnly"> Favorites only</label>
+      <label class="check"><input type="checkbox" id="showHidden"> Show lobbies I hid</label>
+      <h4>Minimum players</h4>
+      <div class="range"><input type="range" id="minP" min="0" max="16" value="0"><span id="minPv">0</span></div>
+      <h4>Auto-refresh</h4>
+      <select class="sel" id="autoSel"><option value="0">Off</option><option value="15">Every 15 s</option><option value="30">Every 30 s</option><option value="60">Every 60 s</option></select>
+      <h4>Keys</h4>
+      <div class="keys"><kbd>/</kbd> search · <kbd>R</kbd> refresh · <kbd>↑</kbd><kbd>↓</kbd> select<br><kbd>Enter</kbd> join · <kbd>F</kbd> favorite · <kbd>Q</kbd> quick join · <kbd>Esc</kbd> clear</div>
+      <p class="note">Distance is Steam's region band for the host. Lobbies don't publish a real ping, so this is the best signal available. <button class="link" id="resetBtn">Reset filters</button></p>
+    </aside>
+    <section class="list">
+      <div class="listhead" id="head">
+        <div data-k="fav" title="Favorite">★</div><div data-k="map">Map</div><div data-k="name">Lobby</div><div data-k="mode">Mode</div>
+        <div data-k="players">Players</div><div data-k="status">Status</div><div data-k="tier">Distance</div><div data-k="lang">Lang</div>
+      </div>
+      <div id="err"></div>
+      <div class="rows" id="rows"><div class="empty">Asking Steam for lobbies…</div></div>
+    </section>
+    <div class="detail" id="detail"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const TIERS=[{n:"Close",ms:"< 50 ms",c:"var(--t0)"},{n:"Region",ms:"~50–100 ms",c:"var(--t1)"},{n:"Far",ms:"~100–200 ms",c:"var(--t2)"},{n:"World",ms:"200+ ms",c:"var(--t3)"}];
+const MAPIMG={street:"maps/street.webp",firm:"maps/firm.webp",district:"maps/district.webp"};
+const MODEALIAS={"заложник":"HOSTAGE","заложники":"HOSTAGE","арена":"ARENA","апена":"ARENA","командный бой":"TEAM DEATHMATCH","团队死斗":"TEAM DEATHMATCH","人质":"HOSTAGE","竞技场":"ARENA","卧底":"UNDERCOVER","自由模式":"FREEPLAY","rehén":"HOSTAGE","rehenes":"HOSTAGE","otage":"HOSTAGE","geisel":"HOSTAGE","refém":"HOSTAGE"};
+const LANGS=[["RU",/\b(ru|rus)\b|русск|россия/i],["UA",/\b(ua|ukr)\b|україн/i],["TR",/\b(tr|turkish|türk)/i],["FR",/\bfr\b|french|fran[cç]/i],["DE",/\b(de|german|deutsch)\b/i],["BR",/\b(br|pt|pt-br|brasil|brazil|resenha)\b/i],["PL",/\b(pl|polska|polish)\b/i],["ES",/\b(es|español|espanol|spanish|latam)\b/i],["CN",/[一-鿿]/],["EN",/\b(en|eng|english|na|us|eu)\b/i]];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store={get(k,d){try{const v=localStorage.getItem("spb."+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem("spb."+k,JSON.stringify(v))}catch{}}};
+
+const S={lobbies:[],prev:new Map(),firstSeen:store.get("firstSeen",{}),sel:null,loading:false,at:0,took:0,
+  sort:store.get("sort",{k:"default",asc:false}),
+  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],hideFull:true,hideLocked:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30},store.get("filters",{})),
+  favs:new Set(store.get("favs",[])),hidden:new Set(store.get("hidden",[])),watch:new Set(),nextAt:0};
+S.f.q=new URLSearchParams(location.hash.slice(1)).get("q")||"";  // #q=… deep-links a search
+
+const DEMO=new URLSearchParams(location.hash.slice(1)).has("demo");  // #demo = made-up lobbies (for screenshots)
+function demoData(){
+  const rows=[["Brasil hostage","VIP","District","ROUND 4",13,16,0,0,["Carlos"]],["resenha","HOSTAGE","Firm","ROUND 2",6,8,0,0,[]],
+    ["Casual Street Hostage","HOSTAGE","Street","NOT STARTED",3,8,0,0,[]],["Tactical TDM [EN]","TEAM DEATHMATCH","Pipes","ROUND 3",7,8,2,0,[]],
+    ["32 Player Lobby","UNDERCOVER","Pipes","ROUND 2",29,50,2,0,[]],["Night Shift","VIP","Firm","ROUND 5",5,8,2,1,[]],
+    ["Arena 24/7","ARENA","District","ROUND 7",6,8,2,0,[]],["Русское лобби VIP","VIP","District","ROUND 1",20,32,3,0,[]],
+    ["English Hostage","HOSTAGE","Street","ROUND 1",7,8,3,0,[]],["FR/EN chill","TEAM DEATHMATCH","Pipes","ROUND 3",4,8,3,0,[]],
+    ["Undercover Ops","UNDERCOVER","Firm","NOT STARTED",2,8,3,0,[]],["Hostage Rescue PL","HOSTAGE","Firm","ROUND 9",6,8,3,0,[]],
+    ["Freeplay sandbox","FREEPLAY","District","ROUND 1",3,8,3,0,[]],["Lobby legal","VIP","Street","ROUND 6",7,8,3,0,[]]];
+  return {at:Date.now()/1000,took:4.2,lobbies:rows.map((r,i)=>({id:"10977524330793"+String(8000+i),name:r[0],mode:r[1],level:r[2],status:r[3],members:r[4],limit:r[5],
+    tier:r[6],locked:!!r[7],friends:r[8],version:"1.0.1",data:{name:r[0],mode_name:r[1],level_name:r[2],status:r[3],version:"1.0.1"}}))};
+}
+function lang(n){if(!n)return"";for(const[c,r]of LANGS)if(r.test(n))return c;return/[Ѐ-ӿ]/.test(n)?"RU":""}
+const real=v=>v&&v!=="___";
+function favKey(l){return (l.name||"").trim().toLowerCase()}
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2600)}
+function saveF(){store.set("filters",{...S.f,q:""})}
+
+async function load(force){
+  if(S.loading)return; S.loading=true; $("#refreshBtn").disabled=true; $("#refreshBtn").innerHTML='<span class="spin" style="display:inline-block">⟳</span> Refreshing';
+  try{
+    const d=DEMO?demoData():await(await fetch("/api/lobbies"+(force?"?force=1":""))).json();
+    if(d.error)throw new Error(d.error);
+    S.prev=new Map(S.lobbies.map(l=>[l.id,l.members]));
+    const now=Date.now();
+    for(const l of d.lobbies){l.mode=MODEALIAS[(l.mode||"").toLowerCase()]||l.mode;l.lang=lang(l.name);l.key=String(l.id);if(!S.firstSeen[l.key])S.firstSeen[l.key]=now}
+    const live=new Set(d.lobbies.map(l=>l.key));for(const k in S.firstSeen)if(!live.has(k)&&now-S.firstSeen[k]>36e5)delete S.firstSeen[k];
+    store.set("firstSeen",S.firstSeen);
+    S.lobbies=d.lobbies;S.at=d.at*1000;S.took=d.took;$("#err").innerHTML="";
+    S.warn=d.warning?"Steam didn't answer that refresh — showing the previous list":d.partial?"Steam skipped part of the list this time — some lobbies may be missing":"";
+    checkWatches();
+  }catch(e){$("#err").innerHTML=`<div class="err">Couldn't reach Steam: ${esc(e.message)}</div>`}
+  S.loading=false;$("#refreshBtn").disabled=false;$("#refreshBtn").textContent="⟳ Refresh";
+  S.nextAt=S.f.auto?Date.now()+S.f.auto*1000:0;render();
+}
+
+function checkWatches(){
+  for(const id of [...S.watch]){const l=S.lobbies.find(x=>x.key===id);
+    if(!l){S.watch.delete(id);toast("A lobby you were watching closed");continue}
+    if(l.members<l.limit){S.watch.delete(id);notify(`Slot open: ${l.name}`,`${l.members}/${l.limit} — click Join`);toast(`Slot open in “${l.name}” (${l.members}/${l.limit})`)}}
+}
+function beep(){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.type="square";o.frequency.value=880;g.gain.value=.06;o.connect(g).connect(a.destination);o.start();o.frequency.setValueAtTime(1320,a.currentTime+.12);o.stop(a.currentTime+.25)}catch{}}
+function notify(t,b){beep();
+  try{if(Notification.permission==="granted")new Notification(t,{body:b});else if(Notification.permission!=="denied")Notification.requestPermission()}catch{}}
+
+function filtered(){
+  const f=S.f,q=f.q.trim().toLowerCase();
+  return S.lobbies.filter(l=>{
+    if(!f.showHidden&&S.hidden.has(favKey(l)))return false;
+    if(q&&![l.name,l.mode,l.level,l.lang,l.status,...l.friends].join(" ").toLowerCase().includes(q))return false;
+    if(f.tiers.length&&!f.tiers.includes(l.tier))return false;
+    if(f.modes.length&&!f.modes.includes(real(l.mode)?l.mode:"—"))return false;
+    if(f.maps.length&&!f.maps.includes(real(l.level)?l.level:"—"))return false;
+    if(f.langs.length&&!f.langs.includes(l.lang||"?"))return false;
+    if(f.hideFull&&l.limit>0&&l.members>=l.limit)return false;
+    if(f.hideLocked&&l.locked)return false;
+    if(f.notStarted&&l.status!=="NOT STARTED")return false;
+    if(f.favOnly&&!S.favs.has(favKey(l)))return false;
+    if(l.members<f.minP)return false;
+    return true});
+}
+function roundNum(s){const m=/ROUND (\d+)/.exec(s||"");return s==="NOT STARTED"?0:m?+m[1]:99}
+function score(l){ // for Quick join + default sort: friends, close, lively but not full, not too far into the match
+  const open=l.limit-l.members;return (l.friends.length?1000:0)+(S.favs.has(favKey(l))?300:0)-l.tier*120+Math.min(l.members,12)*9+(open>0?20:-500)-(l.locked?400:0)-Math.min(roundNum(l.status),12)*2}
+function sorted(list){
+  const {k,asc}=S.sort,d=asc?1:-1;
+  const key={default:l=>score(l),fav:l=>S.favs.has(favKey(l))?1:0,map:l=>l.level,name:l=>l.name.toLowerCase(),mode:l=>l.mode,players:l=>l.members,status:l=>roundNum(l.status),tier:l=>l.tier,lang:l=>l.lang}[k]||(l=>score(l));
+  return [...list].sort((a,b)=>{const x=key(a),y=key(b);return (x<y?-1:x>y?1:0)*(k==="default"?-1:d)||b.members-a.members});
+}
+
+function counts(field){const m=new Map();for(const l of S.lobbies){const v=field(l);m.set(v,(m.get(v)||0)+1)}return m}
+function toggleGroup(el,arr,items,cls){
+  el.innerHTML=items.map(([v,label,n,extra])=>`<span class="tg ${extra||""} ${arr.includes(v)?"on":""}" data-v="${esc(JSON.stringify(v))}">${esc(label)}<span class="n">${n}</span></span>`).join("")||'<span class="note">—</span>';
+  el.onclick=e=>{const t=e.target.closest(".tg");if(!t)return;const v=JSON.parse(t.dataset.v);const i=arr.indexOf(v);i<0?arr.push(v):arr.splice(i,1);saveF();render()};
+}
+function renderSide(){
+  const tc=counts(l=>l.tier);toggleGroup($("#tiers"),S.f.tiers,TIERS.map((t,i)=>[i,t.n,tc.get(i)||0,"t"+i]));
+  const mc=counts(l=>real(l.mode)?l.mode:"—");toggleGroup($("#modes"),S.f.modes,[...mc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),n]));
+  const pc=counts(l=>real(l.level)?l.level:"—");toggleGroup($("#maps"),S.f.maps,[...pc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v,n]));
+  const lc=counts(l=>l.lang||"?");toggleGroup($("#langs"),S.f.langs,[...lc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="?"?"Unknown":v,n]));
+}
+function sig(t){const lit=4-t;return `<div class="sig" style="color:${TIERS[t].c}">${[0,1,2,3].map(i=>`<i style="${i<lit?"background:currentColor":""}"></i>`).join("")}</div>`}
+function thumb(l,cls="thumb"){const src=MAPIMG[(l.level||"").toLowerCase()];return src?`<div class="${cls}" style="background-image:url(${src})"></div>`:`<div class="${cls} none">${real(l.level)?esc(l.level.toUpperCase()):"LOBBY"}</div>`}
+function row(l){
+  const full=l.limit>0&&l.members>=l.limit,fav=S.favs.has(favKey(l)),prev=S.prev.get(l.id),dd=prev==null?0:l.members-prev;
+  const isNew=S.prev.size&&prev==null&&Date.now()-S.firstSeen[l.key]<9e4;
+  const st=l.status==="NOT STARTED"?'<span class="status ns">Not started</span>':real(l.status)?`<span class="status">${esc(l.status.charAt(0)+l.status.slice(1).toLowerCase())}</span>`:'<span class="status idle">—</span>';
+  return `<div class="row ${S.sel===l.key?"sel":""} ${l.friends.length?"friend":""} ${full?"full":""}" data-id="${l.key}">
+    <button class="star ${fav?"on":""}" data-fav="${l.key}" title="Favorite (matches by lobby name) [F]">${fav?"★":"☆"}</button>
+    ${thumb(l)}
+    <div class="name"><div class="t">${esc(l.name||"(unnamed lobby)")}</div><div class="s">
+      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
+      ${S.watch.has(l.key)?'<span class="tag new">🔔 WATCHING</span>':""}<span>${real(l.level)?esc(l.level):"Map not picked"}</span></div></div>
+    <div class="mode ${real(l.mode)?"":"none"}">${real(l.mode)?esc(l.mode):"Choosing"}</div>
+    <div class="players"><span class="num">${l.members}</span><span class="lim">/${l.limit}</span>${dd?`<span class="delta ${dd>0?"up":"down"}">${dd>0?"▲":"▼"}${Math.abs(dd)}</span>`:""}
+      <div class="bar"><i style="width:${l.limit?Math.min(100,l.members/l.limit*100):0}%"></i></div></div>
+    <div>${st}</div>
+    <div class="dist">${sig(l.tier)}<div class="l" style="color:${TIERS[l.tier].c}">${TIERS[l.tier].n}<small>${TIERS[l.tier].ms}</small></div></div>
+    <div class="lang">${esc(l.lang)||'<span style="color:var(--faint)">—</span>'}</div></div>`;
+}
+function renderDetail(){
+  const d=$("#detail"),l=S.lobbies.find(x=>x.key===S.sel);
+  if(!l){d.classList.remove("open");d.innerHTML=`<div class="dbody"><p class="note" style="margin-top:30px;text-align:center">Select a lobby to see details.<br><br>Double-click or press <kbd>Enter</kbd> to join.</p></div>`;return}
+  d.classList.add("open");
+  const src=MAPIMG[(l.level||"").toLowerCase()],full=l.limit>0&&l.members>=l.limit,fav=S.favs.has(favKey(l)),hid=S.hidden.has(favKey(l));
+  const raw=Object.entries(l.data||{}).map(([k,v])=>`${k} = ${v}`).join("\n");
+  d.innerHTML=`<div class="hero" style="${src?`background-image:url(${src})`:""}"><div class="ttl"><h2>${esc(l.name||"(unnamed lobby)")}</h2><div>${real(l.mode)?esc(l.mode):"Choosing mode"} · ${real(l.level)?esc(l.level):"no map yet"}</div></div></div>
+  <div class="dbody">
+    <div class="actions">
+      <button class="btn primary" id="dJoin" ${full?'title="Lobby is full — Steam will still try"':""}>${full?"Join (full)":"▶ Join lobby"}</button>
+      <button class="btn" id="dFav">${fav?"★ Unfavorite":"☆ Favorite"}</button>
+      <button class="btn" id="dCopy">⧉ Copy ID</button>
+      ${full?`<button class="btn" id="dWatch" style="grid-column:1/-1">${S.watch.has(l.key)?"🔕 Stop watching":"🔔 Alert me when a slot opens"}</button>`:""}
+      <button class="btn" id="dHide" style="grid-column:1/-1">${hid?"Unhide this lobby":"🚫 Hide lobbies with this name"}</button>
+    </div>
+    <div class="kv">
+      <div>Players</div><div><b>${l.members}</b> / ${l.limit}${full?" (full)":""}</div>
+      <div>Status</div><div>${real(l.status)?esc(l.status):"—"}</div>
+      <div>Distance</div><div style="color:${TIERS[l.tier].c}">${TIERS[l.tier].n} · ${TIERS[l.tier].ms}</div>
+      <div>Password</div><div>${l.locked?"🔒 Yes — the game will ask":"No"}</div>
+      <div>Language</div><div>${l.lang||"Unknown"}</div>
+      <div>Version</div><div>${esc(l.version||"?")}</div>
+      <div>Friends</div><div>${l.friends.length?esc(l.friends.join(", ")):"None"}</div>
+      <div>Lobby ID</div><div style="font:12px ui-monospace,monospace">${l.key}</div>
+      <div>First seen</div><div>${new Date(S.firstSeen[l.key]).toLocaleTimeString()}</div>
+    </div>
+    <p class="note">Join opens it through Steam: if the game is closed Steam launches it straight into the lobby; if it's open, the game gets the join request.</p>
+    <details><summary>Raw lobby data</summary><div class="raw">${esc(raw)}</div></details>
+  </div>`;
+  $("#dJoin").onclick=()=>join(l);$("#dFav").onclick=()=>toggleFav(l);$("#dCopy").onclick=()=>copyId(l);
+  $("#dHide").onclick=()=>{const k=favKey(l);S.hidden.has(k)?S.hidden.delete(k):S.hidden.add(k);store.set("hidden",[...S.hidden]);toast(S.hidden.has(k)?"Hidden. Turn on “Show lobbies I hid” to see it again.":"Unhidden");render()};
+  const w=$("#dWatch");if(w)w.onclick=()=>{S.watch.has(l.key)?S.watch.delete(l.key):(S.watch.add(l.key),notify("Watching lobby",l.name));if(!S.f.auto){S.f.auto=15;$("#autoSel").value=15;saveF();S.nextAt=Date.now()+15e3}render()};
+}
+function render(){
+  renderSide();
+  const all=S.lobbies,list=sorted(filtered());
+  const players=all.reduce((a,l)=>a+l.members,0),open=all.filter(l=>!l.locked&&l.members<l.limit).length,near=all.filter(l=>l.tier<=2).length;
+  $("#stats").innerHTML=`<span class="chip"><b>${all.length}</b>lobbies</span><span class="chip"><b>${players}</b>players</span><span class="chip"><b>${open}</b>joinable</span><span class="chip"><b>${near}</b>not World</span>`+
+    (S.warn?`<span class="chip" style="color:#f0b440;border-color:#6b4b10" title="${esc(S.warn)}">⚠ ${S.warn.split(" — ")[0]}</span>`:"")+(S.at?`<span class="chip">updated <b style="font-size:12px">${new Date(S.at).toLocaleTimeString()}</b> in ${S.took}s</span>`:"");
+  document.querySelectorAll("#head div").forEach(h=>{h.classList.toggle("active",h.dataset.k===S.sort.k);h.classList.toggle("asc",S.sort.asc)});
+  $("#rows").innerHTML=list.length?list.map(row).join(""):`<div class="empty">${S.lobbies.length?`No lobbies match your filters. <button class="link" onclick="resetF()">Reset filters</button>`:S.loading?"Asking Steam for lobbies…":"No lobbies."}</div>`;
+  renderDetail();
+}
+function select(id,scroll){S.sel=id;render();if(scroll){const r=document.querySelector(`.row[data-id="${id}"]`);r&&r.scrollIntoView({block:"nearest"})}}
+async function join(l){
+  try{const r=await fetch("/api/join",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:l.key})});const d=await r.json();
+    toast(d.launched_game?`Launching the game into “${l.name}”…`:`Joining “${l.name}” — switch to the game`)}catch(e){toast("Join failed: "+e.message)}
+}
+function copyId(l){navigator.clipboard.writeText(l.key).then(()=>toast("Lobby ID copied — paste it in the game's DIRECT CONNECT box"),()=>toast(l.key))}
+function toggleFav(l){const k=favKey(l);S.favs.has(k)?S.favs.delete(k):S.favs.add(k);store.set("favs",[...S.favs]);render()}
+function resetF(){Object.assign(S.f,{q:"",tiers:[],modes:[],maps:[],langs:[],hideFull:false,hideLocked:false,notStarted:false,favOnly:false,showHidden:false,minP:0});$("#q").value="";syncInputs();saveF();render()}
+window.resetF=resetF;
+function syncInputs(){for(const id of ["hideFull","hideLocked","notStarted","favOnly","showHidden"])$("#"+id).checked=S.f[id];$("#minP").value=S.f.minP;$("#minPv").textContent=S.f.minP;$("#autoSel").value=S.f.auto}
+
+// wiring
+syncInputs();$("#q").value=S.f.q;
+$("#q").oninput=e=>{S.f.q=e.target.value;render()};
+for(const id of ["hideFull","hideLocked","notStarted","favOnly","showHidden"])$("#"+id).onchange=e=>{S.f[id]=e.target.checked;saveF();render()};
+$("#minP").oninput=e=>{S.f.minP=+e.target.value;$("#minPv").textContent=S.f.minP;saveF();render()};
+$("#autoSel").onchange=e=>{S.f.auto=+e.target.value;S.nextAt=S.f.auto?Date.now()+S.f.auto*1000:0;saveF()};
+$("#refreshBtn").onclick=()=>load(true);
+$("#resetBtn").onclick=resetF;
+$("#quickBtn").onclick=()=>{const c=S.lobbies.filter(l=>!l.locked&&l.members<l.limit&&!S.hidden.has(favKey(l))&&(l.members>1||l.friends.length)).sort((a,b)=>score(b)-score(a))[0];
+  if(!c)return toast("No open lobby to quick-join right now");select(c.key,true);join(c)};
+$("#head").onclick=e=>{const k=e.target.closest("div[data-k]")?.dataset.k;if(!k)return;S.sort=S.sort.k===k?(S.sort.asc?{k:"default",asc:false}:{k,asc:true}):{k,asc:false};store.set("sort",S.sort);render()};
+$("#rows").onclick=e=>{const f=e.target.closest("[data-fav]");if(f){const l=S.lobbies.find(x=>x.key===f.dataset.fav);l&&toggleFav(l);return}const r=e.target.closest(".row");r&&select(r.dataset.id)};
+$("#rows").ondblclick=e=>{const r=e.target.closest(".row");if(!r)return;const l=S.lobbies.find(x=>x.key===r.dataset.id);l&&join(l)};
+document.addEventListener("keydown",e=>{
+  if(e.target.tagName==="INPUT"&&e.target.type!=="checkbox"&&e.target.type!=="range"){if(e.key==="Escape"){e.target.value="";S.f.q="";e.target.blur();render()}if(e.key!=="ArrowDown"&&e.key!=="ArrowUp"&&e.key!=="Enter")return}
+  const ids=[...document.querySelectorAll(".row")].map(r=>r.dataset.id),i=ids.indexOf(S.sel),cur=S.lobbies.find(x=>x.key===S.sel);
+  if(e.key==="/"){e.preventDefault();$("#q").focus()}
+  else if(e.key==="r"||e.key==="R"||e.key==="F5"){e.preventDefault();load(true)}
+  else if(e.key==="ArrowDown"){e.preventDefault();ids.length&&select(ids[Math.min(ids.length-1,i+1)],true)}
+  else if(e.key==="ArrowUp"){e.preventDefault();ids.length&&select(ids[Math.max(0,i-1)],true)}
+  else if(e.key==="Enter"&&cur){join(cur)}
+  else if((e.key==="f"||e.key==="F")&&cur){toggleFav(cur)}
+  else if(e.key==="q"||e.key==="Q"){$("#quickBtn").click()}
+  else if(e.key==="Escape"){S.sel=null;render()}
+});
+setInterval(()=>{ // countdown ring + auto refresh
+  const arc=$("#ringArc"),txt=$("#ringTxt");
+  if(!S.f.auto||!S.nextAt){arc.style.strokeDashoffset=75.4;txt.textContent="";return}
+  const left=Math.max(0,S.nextAt-Date.now());arc.style.strokeDashoffset=75.4*(1-left/(S.f.auto*1000));txt.textContent=Math.ceil(left/1000);
+  if(left<=0&&!S.loading&&!document.hidden)load(true);
+},250);
+async function status(){try{const d=await(await fetch("/api/status")).json();$("#gameDot").classList.toggle("on",d.game_running);$("#gameTxt").textContent=d.game_running?"Game running":"Game closed"}catch{}}
+setInterval(status,10000);status();
+load(false);
+</script>
+</body>
+</html>

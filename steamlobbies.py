@@ -1,0 +1,170 @@
+"""Read-only Steam lobby lister for Standard Procedures (appid 3585490).
+Uses the public Steam matchmaking API only; never touches game files."""
+import ctypes as C, os, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # works under python -I too
+from steampaths import APPID, find_steam_api  # noqa: E402
+
+TIERS = ["Close", "Region", "Far", "World"]  # Steam distance filters 0..3
+
+
+class CallbackMsg(C.Structure):
+    _fields_ = [("user", C.c_int32), ("id", C.c_int), ("param", C.c_void_p), ("size", C.c_int)]
+
+
+class CallCompleted(C.Structure):
+    _fields_ = [("call", C.c_uint64), ("cb", C.c_int), ("size", C.c_uint32)]
+
+
+class FriendGameInfo(C.Structure):
+    _fields_ = [("gameid", C.c_uint64), ("ip", C.c_uint32), ("gport", C.c_uint16),
+                ("qport", C.c_uint16), ("lobby", C.c_uint64)]
+
+
+class Steam:
+    def __init__(self):
+        os.environ["SteamAppId"] = os.environ["SteamGameId"] = str(APPID)
+        L = C.CDLL(find_steam_api(HERE))
+        def f(name, res, *args):
+            fn = getattr(L, name); fn.restype = res; fn.argtypes = list(args); return fn
+        P, U64 = C.c_void_p, C.c_uint64
+        self.init = f("SteamAPI_InitFlat", C.c_int, C.c_char_p)
+        self.shutdown = f("SteamAPI_Shutdown", None)
+        err = C.create_string_buffer(1024)
+        r = self.init(err)
+        if r != 0:
+            raise RuntimeError(f"Steam init failed ({r}): {err.value.decode(errors='replace')} - is Steam running?")
+        f("SteamAPI_ManualDispatch_Init", None)()
+        self.pipe = f("SteamAPI_GetHSteamPipe", C.c_int32)()
+        self.run_frame = f("SteamAPI_ManualDispatch_RunFrame", None, C.c_int32)
+        self.next_cb = f("SteamAPI_ManualDispatch_GetNextCallback", C.c_bool, C.c_int32, C.POINTER(CallbackMsg))
+        self.free_cb = f("SteamAPI_ManualDispatch_FreeLastCallback", None, C.c_int32)
+        self.get_result = f("SteamAPI_ManualDispatch_GetAPICallResult", C.c_bool, C.c_int32, U64, P, C.c_int, C.c_int, C.POINTER(C.c_bool))
+        self.mm = f("SteamAPI_SteamMatchmaking_v009", P)()
+        self.fr = f(next(n for n in ("SteamAPI_SteamFriends_v018", "SteamAPI_SteamFriends_v017") if hasattr(L, n)), P)()
+        self.dist = f("SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter", None, P, C.c_int)
+        self.strf = f("SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter", None, P, C.c_char_p, C.c_char_p, C.c_int)
+        self.count = f("SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter", None, P, C.c_int)
+        self.request = f("SteamAPI_ISteamMatchmaking_RequestLobbyList", U64, P)
+        self.by_index = f("SteamAPI_ISteamMatchmaking_GetLobbyByIndex", U64, P, C.c_int)
+        self.members = f("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", C.c_int, P, U64)
+        self.limit = f("SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit", C.c_int, P, U64)
+        self.data_count = f("SteamAPI_ISteamMatchmaking_GetLobbyDataCount", C.c_int, P, U64)
+        self.data_by_index = f("SteamAPI_ISteamMatchmaking_GetLobbyDataByIndex", C.c_bool, P, U64, C.c_int, C.c_char_p, C.c_int, C.c_char_p, C.c_int)
+        self.friend_count = f("SteamAPI_ISteamFriends_GetFriendCount", C.c_int, P, C.c_int)
+        self.friend_by_index = f("SteamAPI_ISteamFriends_GetFriendByIndex", U64, P, C.c_int, C.c_int)
+        self.friend_game = f("SteamAPI_ISteamFriends_GetFriendGamePlayed", C.c_bool, P, U64, C.POINTER(FriendGameInfo))
+        self.friend_name = f("SteamAPI_ISteamFriends_GetFriendPersonaName", C.c_char_p, P, U64)
+
+    def _wait(self, call, timeout=5.0):
+        """Pump callbacks until our LobbyMatchList_t (id 510) arrives; returns lobby count."""
+        end = time.time() + timeout
+        while time.time() < end:
+            self.run_frame(self.pipe)
+            msg = CallbackMsg()
+            while self.next_cb(self.pipe, C.byref(msg)):
+                try:
+                    if msg.id == 703:  # SteamAPICallCompleted_t
+                        done = CallCompleted.from_address(msg.param)
+                        if done.call == call:
+                            out, failed = C.c_uint32(), C.c_bool()
+                            if self.get_result(self.pipe, call, C.byref(out), 4, 510, C.byref(failed)) and not failed.value:
+                                return out.value
+                            raise RuntimeError("lobby list request failed")
+                finally:
+                    self.free_cb(self.pipe)
+            time.sleep(0.02)
+        raise TimeoutError("Steam did not answer the lobby list request")
+
+    def _s(self, b):
+        return (b or b"").decode("utf-8", errors="replace")
+
+    def lobby_info(self, lid):
+        d = {}
+        for i in range(self.data_count(self.mm, lid)):
+            k, v = C.create_string_buffer(256), C.create_string_buffer(8192)
+            if self.data_by_index(self.mm, lid, i, k, 256, v, 8192):
+                d[self._s(k.value)] = self._s(v.value)
+        return d
+
+    def friends_by_lobby(self):
+        out = {}
+        for i in range(self.friend_count(self.fr, 4)):
+            fid = self.friend_by_index(self.fr, i, 4)
+            g = FriendGameInfo()
+            if self.friend_game(self.fr, fid, C.byref(g)) and g.lobby:
+                out.setdefault(g.lobby, []).append(self._s(self.friend_name(self.fr, fid)))
+        return out
+
+    CAP = 50  # Steam returns at most 50 lobbies per request
+    SPLIT = [("mode_name", ["HOSTAGE", "VIP", "TEAM DEATHMATCH", "ARENA", "UNDERCOVER", "FREEPLAY", "___"]),
+             ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
+             ("status", ["NOT STARTED"] + [f"ROUND {i}" for i in range(1, 16)]),
+             ("password_protected", ["true", "false"])]
+
+    def _query(self, tier, filters):
+        for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
+            # filters are consumed by each request, so they're re-applied on every attempt
+            self.dist(self.mm, tier)
+            self.count(self.mm, self.CAP)
+            for k, v, cmp in filters:
+                self.strf(self.mm, k.encode(), v.encode(), cmp)
+            try:
+                n = self._wait(self.request(self.mm))
+            except TimeoutError:
+                continue
+            return [self.by_index(self.mm, i) for i in range(n)]
+        self.failed += 1
+        return None
+
+    def _collect(self, tier, filters, depth, out):
+        ids = self._query(tier, filters)
+        if ids is None:  # gave up on this slice; keep what the other slices found
+            return
+        for lid in ids:
+            out.setdefault(lid, (tier, self.lobby_info(lid)))
+        if len(ids) < self.CAP - 5 or depth >= len(self.SPLIT):
+            return
+        # Hit the cap: split this slice by one lobby key (each value + "none of them") and recurse.
+        key, seeds = self.SPLIT[depth]
+        values = list(dict.fromkeys(seeds + [d.get(key, "") for _, d in out.values() if d.get(key)]))
+        for v in values:
+            self._collect(tier, filters + [(key, v, 0)], depth + 1, out)          # 0 = Equal
+        self._collect(tier, filters + [(key, v, 3) for v in values], depth + 1, out)  # 3 = NotEqual
+
+    def scan(self):
+        """Query each distance band; a lobby's tier is the closest band it shows up in."""
+        found, self.failed = {}, 0
+        for tier in range(4):
+            self._collect(tier, [], 0, found)
+        if not found and self.failed:
+            raise TimeoutError("Steam did not answer the lobby list request")
+        friends = self.friends_by_lobby()
+        lobbies = []
+        for lid, (tier, data) in found.items():
+            lobbies.append({
+                "id": lid, "tier": tier, "data": data,
+                "name": data.get("name", ""), "mode": data.get("mode_name", ""),
+                "level": data.get("level_name", ""), "status": data.get("status", ""),
+                "version": data.get("version", ""),
+                "locked": data.get("password_protected", "").lower() == "true",
+                "members": self.members(self.mm, lid), "limit": self.limit(self.mm, lid),
+                "friends": friends.get(lid, []),
+            })
+        return lobbies
+
+
+if __name__ == "__main__":
+    import json, sys
+    s = Steam()
+    try:
+        lobbies = s.scan()
+    finally:
+        s.shutdown()  # release the app registration right away so the real game can launch/join freely
+    if "--json" in sys.argv:
+        json.dump({"lobbies": lobbies, "failed": s.failed}, sys.stdout)
+    else:
+        for l in sorted(lobbies, key=lambda l: (l["tier"], -l["members"])):
+            print(f'{TIERS[l["tier"]]:6} {l["members"]:>2}/{l["limit"]:<2} {"L" if l["locked"] else " "} '
+                  f'{l["name"][:30]:30} {l["mode"]:>12} {l["level"]:10} {l["status"]:12} v{l["version"]} {",".join(l["friends"])}')

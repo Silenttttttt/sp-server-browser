@@ -1,0 +1,6 @@
+web/maps/
+__pycache__/
+*.pyc
+libsteam_api.so
+*.log
+profile/
