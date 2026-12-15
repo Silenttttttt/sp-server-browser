@@ -1,6 +1,6 @@
 # Standard Procedures Server Browser
 
-A better lobby browser for [Standard Procedures](https://store.steampowered.com/app/3585490/) on Linux, running **outside the game**.
+A better lobby browser for [Standard Procedures](https://store.steampowered.com/app/3585490/) on **Windows and Linux**, running **outside the game**.
 
 ![screenshot](docs/screenshot.png)
 
@@ -15,7 +15,7 @@ A better lobby browser for [Standard Procedures](https://store.steampowered.com/
 - **Friends** in a lobby are highlighted and listed first.
 - **Favorites** (★), per-lobby **hide**, and **alert me when a slot opens** for full lobbies, with a beep and a notification.
 - Player changes since the last refresh (▲/▼), a **NEW** tag, and the lobby's raw data.
-- Auto-refresh with a countdown, plus a manual Refresh button.
+- Auto-refresh with a countdown, plus a manual Refresh button. **Refresh a single lobby** from its detail panel; the open lobby also updates by itself every 8 seconds.
 - Keyboard: `/` search · `R` refresh · `↑`/`↓` select · `Enter` join · `F` favorite · `Q` quick join · `Esc` clear.
 
 ### About "ping"
@@ -24,7 +24,18 @@ Steam lobbies don't publish anything you can measure a real ping from, and the g
 
 ## Install
 
-Requirements: Linux, Steam running and logged in, Python 3.9+, and a Chromium-based browser (Brave, Chromium, Chrome, Edge or Vivaldi). Nothing to `pip install`.
+You need Steam running and logged in, Python 3.9 or newer, and ideally a Chromium-based browser (Edge, Chrome, Brave, Chromium or Vivaldi) for the app window. Without one it opens in your default browser. Nothing to `pip install`.
+
+### Windows
+
+1. Install Python from [python.org](https://www.python.org/downloads/) and tick **"Add python.exe to PATH"**.
+2. Download this repo (**Code → Download ZIP**, then extract it) or `git clone` it.
+3. Double-click **`sp-browser.cmd`**.
+   To get a Start Menu entry, run `powershell -ExecutionPolicy Bypass -File install.ps1` once.
+
+On Windows it uses the `steam_api64.dll` that ships with the game, so there's nothing else to set up. It opens in Edge, which every Windows install has.
+
+### Linux
 
 ```sh
 git clone https://github.com/Silenttttttt/sp-server-browser
@@ -33,11 +44,11 @@ cd sp-server-browser
 sp-browser
 ```
 
-`sp-browser` starts a small local server (`127.0.0.1:7793`, never exposed to the network) and opens the UI as an app window. The server shuts itself down a few minutes after you close the window.
+On Linux the game runs through Proton, so it only has a Windows DLL. The browser instead borrows `libsteam_api.so` from any native Linux game you have installed through Steam (RimWorld, Oxygen Not Included and so on). If you don't have one, download the [Steamworks SDK](https://partner.steamgames.com/downloads/steamworks_sdk.zip) and set `SP_STEAM_API=/path/to/sdk/redistributable_bin/linux64/libsteam_api.so`.
 
-**`libsteam_api.so`:** Valve's Steam API library can't be redistributed, so it isn't included here. The browser borrows a copy from any native Linux game you already have installed through Steam (RimWorld, Oxygen Not Included and so on). If you don't have one, download the [Steamworks SDK](https://partner.steamgames.com/downloads/steamworks_sdk.zip) and set `SP_STEAM_API=/path/to/sdk/redistributable_bin/linux64/libsteam_api.so`.
+### How it runs
 
-**Map thumbnails** are read from your own installed copy of the game on first run (read-only), so the game's art isn't redistributed either.
+The launcher starts a small local server (`127.0.0.1:7793`, never exposed to the network) and opens the UI as an app window. The server shuts itself down a few minutes after you close the window. Valve's Steam API library and the game's map thumbnails are read from your own installs (read-only), and neither is redistributed here.
 
 While a refresh runs, Steam may show you as "playing" Standard Procedures for a few seconds. Each scan runs in a short-lived helper process that disconnects from Steam as soon as it finishes.
 
@@ -50,10 +61,11 @@ While a refresh runs, Steam may show you as "playing" Standard Procedures for a 
 
 | File | What it does |
 |---|---|
-| `steamlobbies.py` | Talks to the Steam API through `ctypes`. Runs as a short-lived subprocess. Also works as a CLI: `python3 steamlobbies.py` |
+| `steamlobbies.py` | Talks to the Steam API through `ctypes`. Runs as a short-lived subprocess. Also works as a CLI: `python3 steamlobbies.py`, or `--lobby ID --json` for one lobby |
 | `server.py` | Local HTTP backend: lobby cache, join, game-running status |
 | `web/index.html` | The whole UI (no build step, no external requests). `#demo` shows made-up lobbies |
-| `steampaths.py` | Finds Steam libraries, the game and `libsteam_api.so` |
+| `steampaths.py` | Platform glue: finds Steam (registry on Windows), libraries, the game and the Steam API library; opens URLs; checks whether the game is running |
+| `launch.py` | Cross-platform launcher (`sp-browser` on Linux, `sp-browser.cmd` on Windows) |
 | `extract_maps.py` | Pulls map thumbnails out of your installed game's `.pck` |
 
 ## License

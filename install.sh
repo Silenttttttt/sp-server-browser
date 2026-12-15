@@ -8,7 +8,7 @@ cat > "$HOME/.local/share/applications/sp-browser.desktop" <<DESK
 [Desktop Entry]
 Name=Standard Procedures Server Browser
 Comment=Browse Standard Procedures lobbies with distance, filters and quick join
-Exec=$DIR/sp-browser
+Exec="$DIR/sp-browser"
 Icon=steam_icon_3585490
 Type=Application
 Categories=Game;

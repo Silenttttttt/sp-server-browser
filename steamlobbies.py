@@ -17,6 +17,10 @@ class CallCompleted(C.Structure):
     _fields_ = [("call", C.c_uint64), ("cb", C.c_int), ("size", C.c_uint32)]
 
 
+class LobbyDataUpdate(C.Structure):
+    _fields_ = [("lobby", C.c_uint64), ("member", C.c_uint64), ("success", C.c_uint8)]
+
+
 class FriendGameInfo(C.Structure):
     _fields_ = [("gameid", C.c_uint64), ("ip", C.c_uint32), ("gport", C.c_uint16),
                 ("qport", C.c_uint16), ("lobby", C.c_uint64)]
@@ -47,6 +51,7 @@ class Steam:
         self.strf = f("SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter", None, P, C.c_char_p, C.c_char_p, C.c_int)
         self.count = f("SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter", None, P, C.c_int)
         self.request = f("SteamAPI_ISteamMatchmaking_RequestLobbyList", U64, P)
+        self.request_data = f("SteamAPI_ISteamMatchmaking_RequestLobbyData", C.c_bool, P, U64)
         self.by_index = f("SteamAPI_ISteamMatchmaking_GetLobbyByIndex", U64, P, C.c_int)
         self.members = f("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", C.c_int, P, U64)
         self.limit = f("SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit", C.c_int, P, U64)
@@ -141,28 +146,58 @@ class Steam:
         if not found and self.failed:
             raise TimeoutError("Steam did not answer the lobby list request")
         friends = self.friends_by_lobby()
-        lobbies = []
-        for lid, (tier, data) in found.items():
-            lobbies.append({
-                "id": lid, "tier": tier, "data": data,
-                "name": data.get("name", ""), "mode": data.get("mode_name", ""),
-                "level": data.get("level_name", ""), "status": data.get("status", ""),
-                "version": data.get("version", ""),
-                "locked": data.get("password_protected", "").lower() == "true",
-                "members": self.members(self.mm, lid), "limit": self.limit(self.mm, lid),
-                "friends": friends.get(lid, []),
-            })
-        return lobbies
+        return [self._entry(lid, tier, data, friends) for lid, (tier, data) in found.items()]
+
+    def _entry(self, lid, tier, data, friends):
+        return {
+            "id": str(lid),  # 64-bit Steam IDs don't survive as JSON numbers in JavaScript
+            "tier": tier, "data": data,
+            "name": data.get("name", ""), "mode": data.get("mode_name", ""),
+            "level": data.get("level_name", ""), "status": data.get("status", ""),
+            "version": data.get("version", ""),
+            "locked": data.get("password_protected", "").lower() == "true",
+            "members": self.members(self.mm, lid), "limit": self.limit(self.mm, lid),
+            "friends": friends.get(lid, []),
+        }
+
+    def refresh_one(self, lid, timeout=5.0):
+        """Re-read one lobby (RequestLobbyData -> LobbyDataUpdate_t, callback 505).
+        Returns the lobby dict (tier=None: unknown without a list query) or None if it's gone."""
+        if not self.request_data(self.mm, lid):
+            return None
+        end = time.time() + timeout
+        while time.time() < end:
+            self.run_frame(self.pipe)
+            msg = CallbackMsg()
+            while self.next_cb(self.pipe, C.byref(msg)):
+                try:
+                    if msg.id == 505:
+                        upd = LobbyDataUpdate.from_address(msg.param)
+                        if upd.lobby == lid and upd.member == lid:
+                            if not upd.success:
+                                return None
+                            return self._entry(lid, None, self.lobby_info(lid), self.friends_by_lobby())
+                finally:
+                    self.free_cb(self.pipe)
+            time.sleep(0.02)
+        raise TimeoutError("Steam did not answer the lobby data request")
 
 
 if __name__ == "__main__":
-    import json, sys
+    import json
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles default to cp1252
     s = Steam()
     try:
-        lobbies = s.scan()
+        if "--lobby" in sys.argv:
+            one = s.refresh_one(int(sys.argv[sys.argv.index("--lobby") + 1]))
+        else:
+            lobbies = s.scan()
     finally:
         s.shutdown()  # release the app registration right away so the real game can launch/join freely
-    if "--json" in sys.argv:
+    if "--lobby" in sys.argv:
+        json.dump({"lobby": one}, sys.stdout)
+    elif "--json" in sys.argv:
         json.dump({"lobbies": lobbies, "failed": s.failed}, sys.stdout)
     else:
         for l in sorted(lobbies, key=lambda l: (l["tier"], -l["members"])):

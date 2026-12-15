@@ -200,6 +200,16 @@ function demoData(){
   return {at:Date.now()/1000,took:4.2,lobbies:rows.map((r,i)=>({id:"10977524330793"+String(8000+i),name:r[0],mode:r[1],level:r[2],status:r[3],members:r[4],limit:r[5],
     tier:r[6],locked:!!r[7],friends:r[8],version:"1.0.1",data:{name:r[0],mode_name:r[1],level_name:r[2],status:r[3],version:"1.0.1"}}))};
 }
+function prep(l){l.mode=MODEALIAS[(l.mode||"").toLowerCase()]||l.mode;l.lang=lang(l.name);l.key=String(l.id);return l}
+async function refreshOne(key,quiet){ // re-read just this lobby from Steam
+  if(S.oneBusy||S.loading)return;S.oneBusy=true;const b=$("#dRef");if(b){b.disabled=true;b.innerHTML='<span class="spin" style="display:inline-block">⟳</span>'}
+  try{const d=await(await fetch("/api/lobby?id="+key)).json();if(d.error)throw new Error(d.error);
+    const i=S.lobbies.findIndex(x=>x.key===key);
+    if(!d.lobby){if(i>=0)S.lobbies.splice(i,1);if(S.sel===key)S.sel=null;toast("That lobby has closed")}
+    else if(i>=0){const o=S.lobbies[i];S.prev.set(o.id,o.members);Object.assign(o,prep(d.lobby),{tier:o.tier,seenAt:Date.now()});if(!quiet)toast(`Updated: ${o.members}/${o.limit} · ${o.status||"—"}`);checkWatches()}
+  }catch(e){if(!quiet)toast("Couldn't refresh that lobby: "+e.message)}
+  S.oneBusy=false;render();
+}
 function lang(n){if(!n)return"";for(const[c,r]of LANGS)if(r.test(n))return c;return/[Ѐ-ӿ]/.test(n)?"RU":""}
 const real=v=>v&&v!=="___";
 function favKey(l){return (l.name||"").trim().toLowerCase()}
@@ -213,7 +223,7 @@ async function load(force){
     if(d.error)throw new Error(d.error);
     S.prev=new Map(S.lobbies.map(l=>[l.id,l.members]));
     const now=Date.now();
-    for(const l of d.lobbies){l.mode=MODEALIAS[(l.mode||"").toLowerCase()]||l.mode;l.lang=lang(l.name);l.key=String(l.id);if(!S.firstSeen[l.key])S.firstSeen[l.key]=now}
+    for(const l of d.lobbies){prep(l);l.seenAt=now;if(!S.firstSeen[l.key])S.firstSeen[l.key]=now}
     const live=new Set(d.lobbies.map(l=>l.key));for(const k in S.firstSeen)if(!live.has(k)&&now-S.firstSeen[k]>36e5)delete S.firstSeen[k];
     store.set("firstSeen",S.firstSeen);
     S.lobbies=d.lobbies;S.at=d.at*1000;S.took=d.took;$("#err").innerHTML="";
@@ -300,6 +310,7 @@ function renderDetail(){
       <button class="btn primary" id="dJoin" ${full?'title="Lobby is full — Steam will still try"':""}>${full?"Join (full)":"▶ Join lobby"}</button>
       <button class="btn" id="dFav">${fav?"★ Unfavorite":"☆ Favorite"}</button>
       <button class="btn" id="dCopy">⧉ Copy ID</button>
+      <button class="btn" id="dRef" style="grid-column:1/-1" title="Re-read just this lobby from Steam (also updates by itself every 8 s while it's open)">⟳ Refresh this lobby <span style="color:var(--dim);font-weight:400">· ${Math.max(0,Math.round((Date.now()-(l.seenAt||S.at))/1000))}s ago</span></button>
       ${full?`<button class="btn" id="dWatch" style="grid-column:1/-1">${S.watch.has(l.key)?"🔕 Stop watching":"🔔 Alert me when a slot opens"}</button>`:""}
       <button class="btn" id="dHide" style="grid-column:1/-1">${hid?"Unhide this lobby":"🚫 Hide lobbies with this name"}</button>
     </div>
@@ -317,7 +328,7 @@ function renderDetail(){
     <p class="note">Join opens it through Steam: if the game is closed Steam launches it straight into the lobby; if it's open, the game gets the join request.</p>
     <details><summary>Raw lobby data</summary><div class="raw">${esc(raw)}</div></details>
   </div>`;
-  $("#dJoin").onclick=()=>join(l);$("#dFav").onclick=()=>toggleFav(l);$("#dCopy").onclick=()=>copyId(l);
+  $("#dJoin").onclick=()=>join(l);$("#dRef").onclick=()=>refreshOne(l.key);$("#dFav").onclick=()=>toggleFav(l);$("#dCopy").onclick=()=>copyId(l);
   $("#dHide").onclick=()=>{const k=favKey(l);S.hidden.has(k)?S.hidden.delete(k):S.hidden.add(k);store.set("hidden",[...S.hidden]);toast(S.hidden.has(k)?"Hidden. Turn on “Show lobbies I hid” to see it again.":"Unhidden");render()};
   const w=$("#dWatch");if(w)w.onclick=()=>{S.watch.has(l.key)?S.watch.delete(l.key):(S.watch.add(l.key),notify("Watching lobby",l.name));if(!S.f.auto){S.f.auto=15;$("#autoSel").value=15;saveF();S.nextAt=Date.now()+15e3}render()};
 }
@@ -373,6 +384,8 @@ setInterval(()=>{ // countdown ring + auto refresh
   const left=Math.max(0,S.nextAt-Date.now());arc.style.strokeDashoffset=75.4*(1-left/(S.f.auto*1000));txt.textContent=Math.ceil(left/1000);
   if(left<=0&&!S.loading&&!document.hidden)load(true);
 },250);
+setInterval(()=>{if(S.sel&&!document.hidden&&!DEMO)refreshOne(S.sel,true)},8000); // keep the open lobby live
+setInterval(()=>{const b=$("#dRef");const l=S.lobbies.find(x=>x.key===S.sel);if(b&&l&&!S.oneBusy)b.querySelector("span").textContent=`· ${Math.max(0,Math.round((Date.now()-(l.seenAt||S.at))/1000))}s ago`},1000);
 async function status(){try{const d=await(await fetch("/api/status")).json();$("#gameDot").classList.toggle("on",d.game_running);$("#gameTxt").textContent=d.game_running?"Game running":"Game closed"}catch{}}
 setInterval(status,10000);status();
 load(false);

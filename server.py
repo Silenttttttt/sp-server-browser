@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local backend for the Standard Procedures server browser.
+"""Local backend for the Standard Procedures server browser (Windows + Linux).
 
 Read-only: lists public Steam lobbies through steamlobbies.py (run as a short-lived subprocess so
 this process never registers as the game with Steam) and joins via Steam's own steam://joinlobby
@@ -7,10 +7,12 @@ link. Never touches the game's files or memory. Serves the UI on 127.0.0.1 only 
 a few minutes with no open window."""
 import json, os, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # works under python -I too
-from steampaths import APPID  # noqa: E402
+from steampaths import APPID, NO_WINDOW, game_running, open_url  # noqa: E402
+
 WEB = os.path.join(HERE, "web")
 PORT = int(os.environ.get("SP_BROWSER_PORT", "7793"))
 IDLE_EXIT = 180  # seconds without any request -> exit
@@ -19,9 +21,10 @@ state = {"last_req": time.time(), "cache": None, "cache_at": 0.0}
 scan_lock = threading.Lock()
 
 
-def scan():
-    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "steamlobbies.py"), "--json"],
-                       capture_output=True, text=True, timeout=120)
+def helper(*args):
+    """Run steamlobbies.py and return its JSON object (the last stdout line starting with '{')."""
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "steamlobbies.py"), "--json", *args],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, **NO_WINDOW)
     line = next((l for l in r.stdout.splitlines()[::-1] if l.startswith("{")), None)
     if line is None:
         err = [l for l in (r.stderr + r.stdout).splitlines() if "fail" in l.lower() or "error" in l.lower()]
@@ -30,11 +33,11 @@ def scan():
 
 
 def lobbies(force):
-    with scan_lock:  # one scan at a time; concurrent callers get the fresh result
+    with scan_lock:  # one Steam session at a time; concurrent callers get the fresh result
         if force or not state["cache"] or time.time() - state["cache_at"] > 10:
             t0 = time.time()
             try:
-                data = scan()
+                data = helper()
             except Exception as e:
                 if not state["cache"]:
                     raise
@@ -45,8 +48,19 @@ def lobbies(force):
         return state["cache"]
 
 
-def game_running():
-    return subprocess.run(["pgrep", "-f", "[S]tandard_Procedures.exe"], capture_output=True).returncode == 0
+def one_lobby(lid):
+    lid = str(lid)
+    with scan_lock:
+        lob = helper("--lobby", str(lid))["lobby"]
+        cache = state["cache"]
+        if cache:  # keep the cached list in step, and keep the distance band from the last list scan
+            old = next((l for l in cache["lobbies"] if l["id"] == lid), None)
+            if lob is None:
+                cache["lobbies"] = [l for l in cache["lobbies"] if l["id"] != lid]
+            elif old:
+                lob["tier"] = old["tier"]
+                old.update(lob)
+        return {"lobby": lob, "at": time.time()}
 
 
 class H(SimpleHTTPRequestHandler):
@@ -67,27 +81,29 @@ class H(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         state["last_req"] = time.time()
-        if self.path.startswith("/api/lobbies"):
-            try:
-                self._json(lobbies("force=1" in self.path))
-            except Exception as e:
-                self._json({"error": str(e)}, 502)
-        elif self.path == "/api/status":
-            self._json({"game_running": game_running(), "now": time.time()})
-        else:
-            super().do_GET()
+        url = urlparse(self.path)
+        q = parse_qs(url.query)
+        try:
+            if url.path == "/api/lobbies":
+                self._json(lobbies(q.get("force") == ["1"]))
+            elif url.path == "/api/lobby":
+                self._json(one_lobby(int(q["id"][0])))
+            elif url.path == "/api/status":
+                self._json({"game_running": game_running(), "now": time.time()})
+            else:
+                super().do_GET()
+        except Exception as e:
+            self._json({"error": str(e)}, 502)
 
     def do_POST(self):
         state["last_req"] = time.time()
         if self.headers.get("Origin", f"http://127.0.0.1:{PORT}") not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
             return self._json({"error": "bad origin"}, 403)
-        n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         if self.path == "/api/join":
-            lid = int(body["id"])
-            subprocess.Popen(["xdg-open", f"steam://joinlobby/{APPID}/{lid}"], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self._json({"ok": True, "launched_game": not game_running()})
+            was_running = game_running()
+            open_url(f"steam://joinlobby/{APPID}/{int(body['id'])}")
+            self._json({"ok": True, "launched_game": not was_running})
         else:
             self._json({"error": "not found"}, 404)
 
