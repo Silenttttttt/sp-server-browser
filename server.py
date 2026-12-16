@@ -12,13 +12,26 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # works under python -I too
 from steampaths import APPID, NO_WINDOW, game_running, open_url  # noqa: E402
+import extract_maps  # noqa: E402
 
 WEB = os.path.join(HERE, "web")
 PORT = int(os.environ.get("SP_BROWSER_PORT", "7793"))
 IDLE_EXIT = 180  # seconds without any request -> exit
 
-state = {"last_req": time.time(), "cache": None, "cache_at": 0.0}
+state = {"last_req": time.time(), "cache": None, "cache_at": 0.0, "ver": (None, 0.0)}
 scan_lock = threading.Lock()
+
+
+def installed_version():
+    """Installed game version, re-read when the .pck changes (a Steam update)."""
+    try:
+        pck = extract_maps.game_pck()
+        mt = os.path.getmtime(pck)
+        if state["ver"][1] != mt:
+            state["ver"] = (extract_maps.game_version(pck), mt)
+    except Exception:  # game not installed / unreadable: version checks just switch off
+        return None
+    return state["ver"][0]
 
 
 def helper(*args):
@@ -89,7 +102,7 @@ class H(SimpleHTTPRequestHandler):
             elif url.path == "/api/lobby":
                 self._json(one_lobby(int(q["id"][0])))
             elif url.path == "/api/status":
-                self._json({"game_running": game_running(), "now": time.time()})
+                self._json({"game_running": game_running(), "version": installed_version(), "now": time.time()})
             else:
                 super().do_GET()
         except Exception as e:
@@ -119,7 +132,6 @@ def idle_watch(srv):
 if __name__ == "__main__":
     if not os.path.isdir(os.path.join(WEB, "maps")):
         try:
-            import extract_maps
             extract_maps.extract()
         except Exception as e:  # thumbnails are optional
             print("map thumbnails unavailable:", e, file=sys.stderr)

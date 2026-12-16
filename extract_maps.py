@@ -23,16 +23,35 @@ def pck_index(path):
         yield name, off + base, size
 
 
-def extract(out_dir=os.path.join(HERE, "web", "maps")):
+def game_pck():
+    """Path of the installed game's .pck, or None."""
     gd = game_dir()
-    pcks = [os.path.join(gd, p) for p in os.listdir(gd) if p.endswith(".pck")] if gd else []
-    if not pcks:
+    return next((os.path.join(gd, p) for p in sorted(os.listdir(gd)) if p.endswith(".pck")), None) if gd else None
+
+
+def game_version(pck=None):
+    """The installed game's version (application/config/version in the pck's project.binary), or None."""
+    pck = pck or game_pck()
+    if not pck:
+        return None
+    for name, off, size in pck_index(pck):
+        if name == "project.binary":
+            with open(pck, "rb") as f:
+                f.seek(off)
+                m = re.search(rb"application/config/version.{4,16}?([0-9][0-9A-Za-z.\-]*)\0", f.read(size), re.S)
+            return m.group(1).decode() if m else None
+    return None
+
+
+def extract(out_dir=os.path.join(HERE, "web", "maps")):
+    pck = game_pck()
+    if not pck:
         print("Standard Procedures install not found; map thumbnails skipped", file=sys.stderr)
         return 0
     os.makedirs(out_dir, exist_ok=True)
     got = 0
-    with open(pcks[0], "rb") as f:
-        for name, off, size in pck_index(pcks[0]):
+    with open(pck, "rb") as f:
+        for name, off, size in pck_index(pck):
             m = re.fullmatch(r"\.godot/imported/(%s)\.png-[0-9a-f]+\.ctex" % "|".join(MAPS), name)
             if not m:
                 continue

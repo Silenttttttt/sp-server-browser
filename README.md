@@ -12,6 +12,8 @@ A better lobby browser for [Standard Procedures](https://store.steampowered.com/
 - **Distance.** Each lobby is tagged with the Steam region band its host falls into: Close, Region, Far or World, colour-coded with signal bars.
 - **Quick join.** Picks the best open lobby for you and joins it. It prefers friends, closer hosts, busier games and matches that are early.
 - **Filters:** search, plus distance, mode, map and language buttons with counts. You can also hide full or password lobbies, show only lobbies that haven't started, show only favorites, and set a minimum player count.
+- **Modded lobbies** (game 1.0.2+) get a 🔧 MODDED tag, either because the host tagged the lobby or because it has more than 8 slots (the same rule the game uses). There's a "Hide modded lobbies" filter, and Quick join skips them.
+- **Game version.** Shows your installed version (read from the game's files) and each lobby's version. Lobbies on another version are flagged and hidden by default ("Only my game version"), since joining them usually fails. There's also a version filter.
 - **Friends** in a lobby are highlighted and listed first.
 - **Favorites** (★), per-lobby **hide**, and **alert me when a slot opens** for full lobbies, with a beep and a notification.
 - Player changes since the last refresh (▲/▼), a **NEW** tag, and the lobby's raw data.

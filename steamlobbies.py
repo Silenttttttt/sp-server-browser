@@ -105,8 +105,9 @@ class Steam:
     CAP = 50  # Steam returns at most 50 lobbies per request
     SPLIT = [("mode_name", ["HOSTAGE", "VIP", "TEAM DEATHMATCH", "ARENA", "UNDERCOVER", "FREEPLAY", "___"]),
              ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
-             ("status", ["NOT STARTED"] + [f"ROUND {i}" for i in range(1, 16)]),
-             ("password_protected", ["true", "false"])]
+             ("Status", ["NOT STARTED"] + [f"ROUND {i}" for i in range(1, 16)]),
+             ("password_protected", ["true", "false"]),
+             ("version", ["1.0.2", "1.0.1"])]
 
     def _query(self, tier, filters):
         for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
@@ -149,14 +150,17 @@ class Steam:
         return [self._entry(lid, tier, data, friends) for lid, (tier, data) in found.items()]
 
     def _entry(self, lid, tier, data, friends):
+        limit = self.limit(self.mm, lid)
         return {
             "id": str(lid),  # 64-bit Steam IDs don't survive as JSON numbers in JavaScript
             "tier": tier, "data": data,
             "name": data.get("name", ""), "mode": data.get("mode_name", ""),
-            "level": data.get("level_name", ""), "status": data.get("status", ""),
+            "level": data.get("level_name", ""), "status": data.get("Status") or data.get("status", ""),  # "Status" since 1.0.2
             "version": data.get("version", ""),
             "locked": data.get("password_protected", "").lower() == "true",
-            "members": self.members(self.mm, lid), "limit": self.limit(self.mm, lid),
+            # 1.0.2: hosts can tag a lobby modded (key=SP_modded); the game also treats > 8 slots as modded
+            "modded": data.get("key") == "SP_modded" or limit > 8,
+            "members": self.members(self.mm, lid), "limit": limit,
             "friends": friends.get(lid, []),
         }
 

@@ -85,6 +85,8 @@ section.list{display:flex;flex-direction:column;min-height:0}
 .tag.lock{border-color:#6b4b10;color:#f0b440;background:#2a1f08}
 .tag.fr{border-color:#155c31;color:#6fe39a;background:#0d2617}
 .tag.new{border-color:#1f4f8f;color:#8fc2ff;background:#0c1b30}
+.tag.mod{border-color:#5b2a8f;color:#d1a8ff;background:#1c0f2c}
+.tag.ver{border-color:#6b1a1d;color:#ffb3b5;background:#220b0c}
 .mode{font-weight:700;font-size:12px;letter-spacing:.6px;text-transform:uppercase}
 .mode.none,.status.idle{color:var(--faint);font-weight:400}
 .players{font-variant-numeric:tabular-nums}
@@ -130,7 +132,7 @@ kbd{font:11px ui-monospace,monospace;border:1px solid #3a3a41;border-bottom-widt
     <div class="stats" id="stats"></div>
     <div class="spacer"></div>
     <span class="pill" title="Is the game running right now?"><span class="dot" id="gameDot"></span><span id="gameTxt">Game</span></span>
-    <button class="btn" id="quickBtn" title="Join the best open lobby for you (closest, most players, not locked) [Q]">⚡ Quick join</button>
+    <button class="btn" id="quickBtn" title="Join the best open lobby for you (closest, most players; skips locked, modded and other-version lobbies) [Q]">⚡ Quick join</button>
     <div class="refresh">
       <div class="ring" title="Next auto-refresh"><svg width="30" height="30"><circle cx="15" cy="15" r="12" stroke="#26262b" stroke-width="3" fill="none"/><circle id="ringArc" cx="15" cy="15" r="12" stroke="#e0141b" stroke-width="3" fill="none" stroke-dasharray="75.4" stroke-dashoffset="0" stroke-linecap="round"/></svg><span id="ringTxt"></span></div>
       <button class="btn primary" id="refreshBtn" title="Refresh now [R]">⟳ Refresh</button>
@@ -148,9 +150,13 @@ kbd{font:11px ui-monospace,monospace;border:1px solid #3a3a41;border-bottom-widt
       <div class="toggles" id="maps"></div>
       <h4>Language</h4>
       <div class="toggles" id="langs"></div>
+      <h4>Version</h4>
+      <div class="toggles" id="vers"></div>
       <h4>Show</h4>
       <label class="check"><input type="checkbox" id="hideFull"> Hide full lobbies</label>
       <label class="check"><input type="checkbox" id="hideLocked"> Hide password lobbies</label>
+      <label class="check"><input type="checkbox" id="hideModded"> Hide modded lobbies</label>
+      <label class="check" title="Lobbies on a different game version than yours usually can't be joined"><input type="checkbox" id="myVer"> Only my game version</label>
       <label class="check"><input type="checkbox" id="notStarted"> Not started only</label>
       <label class="check"><input type="checkbox" id="favOnly"> Favorites only</label>
       <label class="check"><input type="checkbox" id="showHidden"> Show lobbies I hid</label>
@@ -185,7 +191,7 @@ const store={get(k,d){try{const v=localStorage.getItem("spb."+k);return v==null?
 
 const S={lobbies:[],prev:new Map(),firstSeen:store.get("firstSeen",{}),sel:null,loading:false,at:0,took:0,
   sort:store.get("sort",{k:"default",asc:false}),
-  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],hideFull:true,hideLocked:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30},store.get("filters",{})),
+  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:true,hideLocked:true,hideModded:false,myVer:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30},store.get("filters",{})),
   favs:new Set(store.get("favs",[])),hidden:new Set(store.get("hidden",[])),watch:new Set(),nextAt:0};
 S.f.q=new URLSearchParams(location.hash.slice(1)).get("q")||"";  // #q=… deep-links a search
 
@@ -199,7 +205,7 @@ function demoData(){
     ["Undercover Ops","UNDERCOVER","Firm","NOT STARTED",2,8,3,0,[]],["Hostage Rescue PL","HOSTAGE","Firm","ROUND 9",6,8,3,0,[]],
     ["Freeplay sandbox","FREEPLAY","District","ROUND 1",3,8,3,0,[]],["Lobby legal","VIP","Street","ROUND 6",7,8,3,0,[]]];
   return {at:Date.now()/1000,took:4.2,lobbies:rows.map((r,i)=>({id:"10977524330793"+String(8000+i),name:r[0],mode:r[1],level:r[2],status:r[3],members:r[4],limit:r[5],
-    tier:r[6],locked:!!r[7],friends:r[8],version:"1.0.1",data:{name:r[0],mode_name:r[1],level_name:r[2],status:r[3],version:"1.0.1"}}))};
+    tier:r[6],locked:!!r[7],friends:r[8],version:i===9?"1.0.1":"1.0.2",modded:r[5]>8,data:{name:r[0],mode_name:r[1],level_name:r[2],Status:r[3],version:i===9?"1.0.1":"1.0.2"}}))};
 }
 function prep(l){l.mode=MODEALIAS[(l.mode||"").toLowerCase()]||l.mode;l.lang=lang(l.name);l.key=String(l.id);return l}
 async function refreshOne(key,quiet){ // re-read just this lobby from Steam
@@ -248,24 +254,30 @@ function filtered(){
   const f=S.f,q=f.q.trim().toLowerCase();
   return S.lobbies.filter(l=>{
     if(!f.showHidden&&S.hidden.has(favKey(l)))return false;
-    if(q&&![l.name,l.mode,l.level,l.lang,l.status,...l.friends].join(" ").toLowerCase().includes(q))return false;
+    if(q&&![l.name,l.mode,l.level,l.lang,l.status,l.version,l.modded?"modded":"",...l.friends].join(" ").toLowerCase().includes(q))return false;
     if(f.tiers.length&&!f.tiers.includes(l.tier))return false;
     if(f.modes.length&&!f.modes.includes(real(l.mode)?l.mode:"—"))return false;
     if(f.maps.length&&!f.maps.includes(real(l.level)?l.level:"—"))return false;
     if(f.langs.length&&!f.langs.includes(l.lang||"?"))return false;
     if(f.hideFull&&l.limit>0&&l.members>=l.limit)return false;
     if(f.hideLocked&&l.locked)return false;
-    if(f.notStarted&&l.status!=="NOT STARTED")return false;
+    if(f.hideModded&&l.modded)return false;
+    if(f.vers.length&&!f.vers.includes(l.version||"?"))return false;
+    if(f.myVer&&oldVer(l))return false;
+    if(f.notStarted&&!notStarted(l.status))return false;
     if(f.favOnly&&!S.favs.has(favKey(l)))return false;
     if(l.members<f.minP)return false;
     return true});
 }
-function roundNum(s){const m=/ROUND (\d+)/.exec(s||"");return s==="NOT STARTED"?0:m?+m[1]:99}
+const NOTSTARTED=new Set(["NOT STARTED","未开始","НЕ НАЧАТО","НЕ НАЧАЛАСЬ"]);
+const notStarted=s=>NOTSTARTED.has((s||"").toUpperCase());
+function roundNum(s){const m=/(\d+)/.exec(s||"");return notStarted(s)?0:m?+m[1]:99}
+const oldVer=l=>!!(S.myVer&&l.version&&l.version!==S.myVer);  // lobby on a different game version than the installed one
 function score(l){ // for Quick join + default sort: friends, close, lively but not full, not too far into the match
-  const open=l.limit-l.members;return (l.friends.length?1000:0)+(S.favs.has(favKey(l))?300:0)-l.tier*120+Math.min(l.members,12)*9+(open>0?20:-500)-(l.locked?400:0)-Math.min(roundNum(l.status),12)*2}
+  const open=l.limit-l.members;return (l.friends.length?1000:0)+(S.favs.has(favKey(l))?300:0)-l.tier*120+Math.min(l.members,12)*9+(open>0?20:-500)-(l.locked?400:0)-(l.modded?150:0)-(oldVer(l)?600:0)-Math.min(roundNum(l.status),12)*2}
 function sorted(list){
   const {k,asc}=S.sort,d=asc?1:-1;
-  const key={default:l=>score(l),fav:l=>S.favs.has(favKey(l))?1:0,map:l=>l.level,name:l=>l.name.toLowerCase(),mode:l=>l.mode,players:l=>l.members,status:l=>roundNum(l.status),tier:l=>l.tier,lang:l=>l.lang}[k]||(l=>score(l));
+  const key={default:l=>score(l),fav:l=>S.favs.has(favKey(l))?1:0,map:l=>l.level,name:l=>l.name.toLowerCase(),mode:l=>l.mode,players:l=>l.members,status:l=>roundNum(l.status),tier:l=>l.tier,lang:l=>l.lang,ver:l=>l.version}[k]||(l=>score(l));
   return [...list].sort((a,b)=>{const x=key(a),y=key(b);return (x<y?-1:x>y?1:0)*(k==="default"?-1:d)||b.members-a.members});
 }
 
@@ -278,6 +290,7 @@ function renderSide(){
   const tc=counts(l=>l.tier);toggleGroup($("#tiers"),S.f.tiers,TIERS.map((t,i)=>[i,t.n,tc.get(i)||0,"t"+i]));
   const mc=counts(l=>real(l.mode)?l.mode:"—");toggleGroup($("#modes"),S.f.modes,[...mc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),n]));
   const pc=counts(l=>real(l.level)?l.level:"—");toggleGroup($("#maps"),S.f.maps,[...pc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v,n]));
+  const vc=counts(l=>l.version||"?");toggleGroup($("#vers"),S.f.vers,[...vc].sort((a,b)=>b[0]>a[0]?1:-1).map(([v,n])=>[v,v==="?"?"Unknown":"v"+v+(v===S.myVer?" (yours)":""),n]));
   const lc=counts(l=>l.lang||"?");toggleGroup($("#langs"),S.f.langs,[...lc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="?"?"Unknown":v,n]));
 }
 function sig(t){const lit=4-t;return `<div class="sig" style="color:${TIERS[t].c}">${[0,1,2,3].map(i=>`<i style="${i<lit?"background:currentColor":""}"></i>`).join("")}</div>`}
@@ -285,12 +298,12 @@ function thumb(l,cls="thumb"){const src=MAPIMG[(l.level||"").toLowerCase()];retu
 function row(l){
   const full=l.limit>0&&l.members>=l.limit,fav=S.favs.has(favKey(l)),prev=S.prev.get(l.id),dd=prev==null?0:l.members-prev;
   const isNew=S.prev.size&&prev==null&&Date.now()-S.firstSeen[l.key]<9e4;
-  const st=l.status==="NOT STARTED"?'<span class="status ns">Not started</span>':real(l.status)?`<span class="status">${esc(l.status.charAt(0)+l.status.slice(1).toLowerCase())}</span>`:'<span class="status idle">—</span>';
+  const st=notStarted(l.status)?'<span class="status ns">Not started</span>':real(l.status)?`<span class="status">${esc(l.status.charAt(0)+l.status.slice(1).toLowerCase())}</span>`:'<span class="status idle">—</span>';
   return `<div class="row ${S.sel===l.key?"sel":""} ${l.friends.length?"friend":""} ${full?"full":""}" data-id="${l.key}">
     <button class="star ${fav?"on":""}" data-fav="${l.key}" title="Favorite (matches by lobby name) [F]">${fav?"★":"☆"}</button>
     ${thumb(l)}
     <div class="name"><div class="t">${esc(l.name||"(unnamed lobby)")}</div><div class="s">
-      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
+      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.modded?'<span class="tag mod" title="Host tagged it modded, or it has more than 8 slots">🔧 MODDED</span>':""}${oldVer(l)?`<span class="tag ver" title="Your game is v${esc(S.myVer)}">v${esc(l.version)}</span>`:""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
       ${S.watch.has(l.key)?'<span class="tag new">🔔 WATCHING</span>':""}<span>${real(l.level)?esc(l.level):"Map not picked"}</span></div></div>
     <div class="mode ${real(l.mode)?"":"none"}">${real(l.mode)?esc(l.mode):"Choosing"}</div>
     <div class="players"><span class="num">${l.members}</span><span class="lim">/${l.limit}</span>${dd?`<span class="delta ${dd>0?"up":"down"}">${dd>0?"▲":"▼"}${Math.abs(dd)}</span>`:""}
@@ -321,7 +334,8 @@ function renderDetail(){
       <div>Distance</div><div style="color:${TIERS[l.tier].c}">${TIERS[l.tier].n} · ${TIERS[l.tier].ms}</div>
       <div>Password</div><div>${l.locked?"🔒 Yes — the game will ask":"No"}</div>
       <div>Language</div><div>${l.lang||"Unknown"}</div>
-      <div>Version</div><div>${esc(l.version||"?")}</div>
+      <div>Version</div><div>${esc(l.version||"?")}${oldVer(l)?` <span style="color:#ffb3b5">≠ yours (v${esc(S.myVer)}), joining will likely fail</span>`:S.myVer&&l.version===S.myVer?' <span style="color:var(--dim)">(same as yours)</span>':""}</div>
+      <div>Modded</div><div>${l.modded?(l.data?.key==="SP_modded"?"🔧 Yes, tagged by the host":"🔧 Yes, more than 8 slots"):"No"}</div>
       <div>Friends</div><div>${l.friends.length?esc(l.friends.join(", ")):"None"}</div>
       <div>Lobby ID</div><div style="font:12px ui-monospace,monospace">${l.key}</div>
       <div>First seen</div><div>${new Date(S.firstSeen[l.key]).toLocaleTimeString()}</div>
@@ -350,19 +364,19 @@ async function join(l){
 }
 function copyId(l){navigator.clipboard.writeText(l.key).then(()=>toast("Lobby ID copied — paste it in the game's DIRECT CONNECT box"),()=>toast(l.key))}
 function toggleFav(l){const k=favKey(l);S.favs.has(k)?S.favs.delete(k):S.favs.add(k);store.set("favs",[...S.favs]);render()}
-function resetF(){Object.assign(S.f,{q:"",tiers:[],modes:[],maps:[],langs:[],hideFull:false,hideLocked:false,notStarted:false,favOnly:false,showHidden:false,minP:0});$("#q").value="";syncInputs();saveF();render()}
+function resetF(){Object.assign(S.f,{q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:false,hideLocked:false,hideModded:false,myVer:false,notStarted:false,favOnly:false,showHidden:false,minP:0});$("#q").value="";syncInputs();saveF();render()}
 window.resetF=resetF;
-function syncInputs(){for(const id of ["hideFull","hideLocked","notStarted","favOnly","showHidden"])$("#"+id).checked=S.f[id];$("#minP").value=S.f.minP;$("#minPv").textContent=S.f.minP;$("#autoSel").value=S.f.auto}
+function syncInputs(){for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).checked=S.f[id];$("#minP").value=S.f.minP;$("#minPv").textContent=S.f.minP;$("#autoSel").value=S.f.auto}
 
 // wiring
 syncInputs();$("#q").value=S.f.q;
 $("#q").oninput=e=>{S.f.q=e.target.value;render()};
-for(const id of ["hideFull","hideLocked","notStarted","favOnly","showHidden"])$("#"+id).onchange=e=>{S.f[id]=e.target.checked;saveF();render()};
+for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).onchange=e=>{S.f[id]=e.target.checked;saveF();render()};
 $("#minP").oninput=e=>{S.f.minP=+e.target.value;$("#minPv").textContent=S.f.minP;saveF();render()};
 $("#autoSel").onchange=e=>{S.f.auto=+e.target.value;S.nextAt=S.f.auto?Date.now()+S.f.auto*1000:0;saveF()};
 $("#refreshBtn").onclick=()=>load(true);
 $("#resetBtn").onclick=resetF;
-$("#quickBtn").onclick=()=>{const c=S.lobbies.filter(l=>!l.locked&&l.members<l.limit&&!S.hidden.has(favKey(l))&&(l.members>1||l.friends.length)).sort((a,b)=>score(b)-score(a))[0];
+$("#quickBtn").onclick=()=>{const c=S.lobbies.filter(l=>!l.locked&&!l.modded&&!oldVer(l)&&l.members<l.limit&&!S.hidden.has(favKey(l))&&(l.members>1||l.friends.length)).sort((a,b)=>score(b)-score(a))[0];
   if(!c)return toast("No open lobby to quick-join right now");select(c.key,true);join(c)};
 $("#head").onclick=e=>{const k=e.target.closest("div[data-k]")?.dataset.k;if(!k)return;S.sort=S.sort.k===k?(S.sort.asc?{k:"default",asc:false}:{k,asc:true}):{k,asc:false};store.set("sort",S.sort);render()};
 $("#rows").onclick=e=>{const f=e.target.closest("[data-fav]");if(f){const l=S.lobbies.find(x=>x.key===f.dataset.fav);l&&toggleFav(l);return}const r=e.target.closest(".row");r&&select(r.dataset.id)};
@@ -387,7 +401,8 @@ setInterval(()=>{ // countdown ring + auto refresh
 },250);
 setInterval(()=>{if(S.sel&&!document.hidden&&!DEMO)refreshOne(S.sel,true)},8000); // keep the open lobby live
 setInterval(()=>{const b=$("#dRef");const l=S.lobbies.find(x=>x.key===S.sel);if(b&&l&&!S.oneBusy)b.querySelector("span").textContent=`· ${Math.max(0,Math.round((Date.now()-(l.seenAt||S.at))/1000))}s ago`},1000);
-async function status(){try{const d=await(await fetch("/api/status")).json();$("#gameDot").classList.toggle("on",d.game_running);$("#gameTxt").textContent=d.game_running?"Game running":"Game closed"}catch{}}
+async function status(){try{const d=await(await fetch("/api/status")).json();$("#gameDot").classList.toggle("on",d.game_running);$("#gameTxt").textContent=(d.game_running?"Game running":"Game closed")+(d.version?" · v"+d.version:"");
+  if(d.version!==S.myVer){S.myVer=d.version||null;render()}}catch{}}
 setInterval(status,10000);status();
 load(false);
 </script>
