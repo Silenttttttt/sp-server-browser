@@ -72,7 +72,7 @@ class Steam:
         self.friend_game = f("SteamAPI_ISteamFriends_GetFriendGamePlayed", C.c_bool, P, U64, C.POINTER(FriendGameInfo))
         self.friend_name = f("SteamAPI_ISteamFriends_GetFriendPersonaName", C.c_char_p, P, U64)
 
-    def _wait(self, call, timeout=5.0):
+    def _wait(self, call, timeout=2.0):  # Steam answers in ~0.25 s; a dropped request is retried sooner
         """Pump callbacks until our LobbyMatchList_t (id 510) arrives; returns lobby count."""
         end = time.time() + timeout
         while time.time() < end:
@@ -144,16 +144,22 @@ class Steam:
             return
         # Hit the cap: split this slice by one lobby key (each value + "none of them") and recurse.
         key, seeds = self.SPLIT[depth]
-        values = list(dict.fromkeys(seeds + [d.get(key, "") for _, d in out.values() if d.get(key)]))
+        # Only values actually seen in this slice: empty seed queries each cost a round trip, and the
+        # NotEqual "rest" query below still catches any value we didn't see.
+        seen = [d.get(key, "") for lid in ids for d in [out[lid][1]] if d.get(key)]
+        values = list(dict.fromkeys(seen or seeds))
         for v in values:
             self._collect(tier, filters + [(key, v, 0)], depth + 1, out)          # 0 = Equal
         self._collect(tier, filters + [(key, v, 3) for v in values], depth + 1, out)  # 3 = NotEqual
 
-    def scan(self):
-        """Query each distance band; a lobby's tier is the closest band it shows up in."""
+    def scan(self, max_tier=3, version=None):
+        """Query each distance band up to max_tier (0 Close .. 3 World); a lobby's tier is the closest band
+        it shows up in. Each band includes the closer ones, and World is by far the biggest (and slowest).
+        version: only lobbies on that game version (fewer results -> fewer split queries -> faster)."""
         found, self.failed = {}, 0
-        for tier in range(4):
-            self._collect(tier, [], 0, found)
+        base = [("version", version, 0)] if version else []
+        for tier in range(max_tier + 1):
+            self._collect(tier, base, 0, found)
         if not found and self.failed:
             raise TimeoutError("Steam did not answer the lobby list request")
         friends = self.friends_by_lobby()
@@ -207,7 +213,8 @@ if __name__ == "__main__":
         if "--lobby" in sys.argv:
             one = s.refresh_one(int(sys.argv[sys.argv.index("--lobby") + 1]))
         else:
-            lobbies = s.scan()
+            arg = lambda k: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else None  # noqa: E731
+            lobbies = s.scan(int(arg("--max-tier") or 3), arg("--version"))
     finally:
         s.shutdown()  # release the app registration right away so the real game can launch/join freely
     if "--lobby" in sys.argv:

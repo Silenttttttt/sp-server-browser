@@ -146,6 +146,8 @@ kbd{font:11px ui-monospace,monospace;border:1px solid #3a3a41;border-bottom-widt
       <h4>Search</h4>
       <div class="search"><input id="q" placeholder="Name, mode, map, friend…  [ / ]" autocomplete="off"></div>
       <h4>Distance</h4>
+      <select class="sel" id="rangeSel" title="How far to search. Worldwide finds the most lobbies but takes a few seconds longer" style="margin-bottom:8px">
+        <option value="0">Search: Close only</option><option value="1">Search: up to Region</option><option value="2">Search: up to Far (fast)</option><option value="3">Search: Worldwide (slower)</option></select>
       <div class="toggles" id="tiers"></div>
       <h4>Mode</h4>
       <div class="toggles" id="modes"></div>
@@ -194,7 +196,7 @@ const store={get(k,d){try{const v=localStorage.getItem("spb."+k);return v==null?
 
 const S={lobbies:[],prev:new Map(),firstSeen:store.get("firstSeen",{}),sel:null,loading:false,at:0,took:0,
   sort:store.get("sort",{k:"default",asc:false}),
-  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:true,hideLocked:true,hideModded:false,myVer:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30},store.get("filters",{})),
+  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:true,hideLocked:true,hideModded:false,myVer:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30,range:2},store.get("filters",{})),
   favs:new Set(store.get("favs",[])),hidden:new Set(store.get("hidden",[])),watch:new Set(),nextAt:0};
 S.f.q=new URLSearchParams(location.hash.slice(1)).get("q")||"";  // #q=… deep-links a search
 
@@ -229,11 +231,12 @@ function saveF(){store.set("filters",{...S.f,q:""})}
 async function load(force){
   if(S.loading)return; S.loading=true; $("#refreshBtn").disabled=true; $("#refreshBtn").innerHTML='<span class="spin" style="display:inline-block">⟳</span> Refreshing';
   try{
-    const d=DEMO?demoData():await(await fetch("/api/lobbies"+(force?"?force=1":""))).json();
+    const d=DEMO?demoData():await(await fetch(`/api/lobbies?range=${S.f.range}`+(S.f.myVer&&S.myVer?"&ver="+encodeURIComponent(S.myVer):"")+(force?"&force=1":""))).json();
     if(d.error)throw new Error(d.error);
     S.prev=new Map(S.lobbies.map(l=>[l.id,l.members]));
     const now=Date.now();
-    for(const l of d.lobbies){prep(l);l.seenAt=now;if(!S.firstSeen[l.key])S.firstSeen[l.key]=now}
+    for(const l of d.lobbies){prep(l);l.seenAt=Math.min(now,d.at*1000);  // when Steam reported it (the list may be cached)
+if(!S.firstSeen[l.key])S.firstSeen[l.key]=now}
     const live=new Set(d.lobbies.map(l=>l.key));for(const k in S.firstSeen)if(!live.has(k)&&now-S.firstSeen[k]>36e5)delete S.firstSeen[k];
     store.set("firstSeen",S.firstSeen);
     S.lobbies=d.lobbies;S.at=d.at*1000;S.took=d.took;$("#err").innerHTML="";
@@ -258,6 +261,7 @@ function filtered(){
   return S.lobbies.filter(l=>{
     if(!f.showHidden&&S.hidden.has(favKey(l)))return false;
     if(q&&![l.name,l.mode,l.level,l.lang,l.status,l.version,l.modded?"modded":"",...(l.custom_maps||[]),...l.friends].join(" ").toLowerCase().includes(q))return false;
+    if(l.tier>f.range)return false;
     if(f.tiers.length&&!f.tiers.includes(l.tier))return false;
     if(f.modes.length&&!f.modes.includes(real(l.mode)?l.mode:"—"))return false;
     if(f.maps.length&&!f.maps.includes(real(l.level)?l.level:"—"))return false;
@@ -300,7 +304,7 @@ function toggleGroup(el,arr,items,cls){
   el.onclick=e=>{const t=e.target.closest(".tg");if(!t)return;const v=JSON.parse(t.dataset.v);const i=arr.indexOf(v);i<0?arr.push(v):arr.splice(i,1);saveF();render()};
 }
 function renderSide(){
-  const tc=counts(l=>l.tier);toggleGroup($("#tiers"),S.f.tiers,TIERS.map((t,i)=>[i,t.n,tc.get(i)||0,"t"+i]));
+  const tc=counts(l=>l.tier);toggleGroup($("#tiers"),S.f.tiers,TIERS.slice(0,S.f.range+1).map((t,i)=>[i,t.n,tc.get(i)||0,"t"+i]));
   const mc=counts(l=>real(l.mode)?l.mode:"—");toggleGroup($("#modes"),S.f.modes,[...mc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),n]));
   const pc=counts(l=>real(l.level)?l.level:"—");toggleGroup($("#maps"),S.f.maps,[...pc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v,n]));
   const vc=counts(l=>l.version||"?");toggleGroup($("#vers"),S.f.vers,[...vc].sort((a,b)=>b[0]>a[0]?1:-1).map(([v,n])=>[v,v==="?"?"Unknown":"v"+v+(v===S.myVer?" (yours)":""),n]));
@@ -364,7 +368,7 @@ function render(){
   renderSide();
   const all=S.lobbies,list=sorted(filtered());
   const players=all.reduce((a,l)=>a+l.members,0),open=all.filter(l=>!l.locked&&l.members<l.limit).length,near=all.filter(l=>l.tier<=2).length;
-  $("#stats").innerHTML=`<span class="chip"><b>${all.length}</b>lobbies</span><span class="chip"><b>${players}</b>players</span><span class="chip"><b>${open}</b>joinable</span><span class="chip"><b>${near}</b>not World</span>`+
+  $("#stats").innerHTML=`<span class="chip"><b>${all.length}</b>lobbies</span><span class="chip"><b>${players}</b>players</span><span class="chip"><b>${open}</b>joinable</span>${S.f.range>2?`<span class="chip"><b>${near}</b>not World</span>`:""}`+
     (S.warn?`<span class="chip" style="color:#f0b440;border-color:#6b4b10" title="${esc(S.warn)}">⚠ ${S.warn.split(" — ")[0]}</span>`:"")+(S.at?`<span class="chip">updated <b style="font-size:12px">${new Date(S.at).toLocaleTimeString()}</b> in ${S.took}s</span>`:"");
   document.querySelectorAll("#head div").forEach(h=>{h.classList.toggle("active",h.dataset.k===S.sort.k);h.classList.toggle("asc",S.sort.asc)});
   $("#rows").innerHTML=list.length?list.map(row).join(""):`<div class="empty">${S.lobbies.length?`No lobbies match your filters. <button class="link" onclick="resetF()">Reset filters</button>`:S.loading?"Asking Steam for lobbies…":"No lobbies."}</div>`;
@@ -379,13 +383,14 @@ function copyId(l){navigator.clipboard.writeText(l.key).then(()=>toast("Lobby ID
 function toggleFav(l){const k=favKey(l);S.favs.has(k)?S.favs.delete(k):S.favs.add(k);store.set("favs",[...S.favs]);render()}
 function resetF(){Object.assign(S.f,{q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:false,hideLocked:false,hideModded:false,myVer:false,notStarted:false,favOnly:false,showHidden:false,minP:0});$("#q").value="";syncInputs();saveF();render()}
 window.resetF=resetF;
-function syncInputs(){for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).checked=S.f[id];$("#minP").value=S.f.minP;$("#minPv").textContent=S.f.minP;$("#autoSel").value=S.f.auto}
+function syncInputs(){for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).checked=S.f[id];$("#minP").value=S.f.minP;$("#minPv").textContent=S.f.minP;$("#autoSel").value=S.f.auto;$("#rangeSel").value=S.f.range}
 
 // wiring
 syncInputs();$("#q").value=S.f.q;
 $("#q").oninput=e=>{S.f.q=e.target.value;render()};
-for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).onchange=e=>{S.f[id]=e.target.checked;saveF();render()};
+for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).onchange=e=>{S.f[id]=e.target.checked;saveF();id==="myVer"?load(false):render()};  // myVer changes what Steam is asked for
 $("#minP").oninput=e=>{S.f.minP=+e.target.value;$("#minPv").textContent=S.f.minP;saveF();render()};
+$("#rangeSel").onchange=e=>{S.f.range=+e.target.value;S.f.tiers=S.f.tiers.filter(t=>t<=S.f.range);saveF();load(false)};
 $("#autoSel").onchange=e=>{S.f.auto=+e.target.value;S.nextAt=S.f.auto?Date.now()+S.f.auto*1000:0;saveF()};
 $("#refreshBtn").onclick=()=>load(true);
 $("#resetBtn").onclick=resetF;
@@ -417,8 +422,7 @@ setInterval(()=>{for(const e of document.querySelectorAll(".tl[data-end]"))e.tex
 setInterval(()=>{const b=$("#dRef");const l=S.lobbies.find(x=>x.key===S.sel);if(b&&l&&!S.oneBusy)b.querySelector("span").textContent=`· ${Math.max(0,Math.round((Date.now()-(l.seenAt||S.at))/1000))}s ago`},1000);
 async function status(){try{const d=await(await fetch("/api/status")).json();$("#gameDot").classList.toggle("on",d.game_running);$("#gameTxt").textContent=(d.game_running?"Game running":"Game closed")+(d.version?" · v"+d.version:"");
   if(d.version!==S.myVer){S.myVer=d.version||null;render()}}catch{}}
-setInterval(status,10000);status();
-load(false);
+setInterval(status,10000);status().then(()=>load(false));  // know the installed version before the first scan
 </script>
 </body>
 </html>

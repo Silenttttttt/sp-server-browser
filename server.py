@@ -45,20 +45,26 @@ def helper(*args):
     return json.loads(line)
 
 
-def lobbies(force):
+def lobbies(force, max_tier=3, version=None):
+    """version=None: every version; otherwise only lobbies on that version (much quicker to scan)."""
     with scan_lock:  # one Steam session at a time; concurrent callers get the fresh result
-        if force or not state["cache"] or time.time() - state["cache_at"] > 10:
+        c = state["cache"]
+        covers = c and c["max_tier"] >= max_tier and c["version"] in (None, version)
+        if force or not covers or time.time() - state["cache_at"] > 10:
             t0 = time.time()
             try:
-                data = helper()
+                data = helper("--max-tier", str(max_tier), *(["--version", version] if version else []))
             except Exception as e:
                 if not state["cache"]:
                     raise
                 # keep showing the last good list instead of an empty error screen
                 return {**state["cache"], "warning": str(e)}
             state.update(cache={"lobbies": data["lobbies"], "partial": data["failed"], "at": time.time(),
-                                "took": round(time.time() - t0, 2)}, cache_at=time.time())
-        return state["cache"]
+                                "took": round(time.time() - t0, 2), "max_tier": max_tier, "version": version},
+                         cache_at=time.time())
+        c = state["cache"]  # a wider cached scan also answers a narrower request
+        return {**c, "lobbies": [l for l in c["lobbies"] if (l["tier"] is None or l["tier"] <= max_tier)
+                                 and (not version or l["version"] == version)]}
 
 
 def one_lobby(lid):
@@ -98,7 +104,8 @@ class H(SimpleHTTPRequestHandler):
         q = parse_qs(url.query)
         try:
             if url.path == "/api/lobbies":
-                self._json(lobbies(q.get("force") == ["1"]))
+                self._json(lobbies(q.get("force") == ["1"], min(3, max(0, int(q.get("range", ["3"])[0]))),
+                                   q.get("ver", [""])[0][:20] or None))
             elif url.path == "/api/lobby":
                 self._json(one_lobby(int(q["id"][0])))
             elif url.path == "/api/status":

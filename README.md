@@ -9,6 +9,7 @@ A better lobby browser for [Standard Procedures](https://store.steampowered.com/
 ## Features
 
 - **Every lobby.** Steam returns at most 50 lobbies per request, so the in-game list stops at 50. This browser splits the search by distance, mode, map and status, so it usually finds 150+.
+- **Fast refresh.** By default it searches Close to Far and only your game version, which takes about 1 second. Worldwide or all versions take a few seconds more (Steam answers each request in about 0.25 s, and big lists need more requests).
 - **Distance.** Each lobby is tagged with the Steam region band its host falls into: Close, Region, Far or World, colour-coded with signal bars.
 - **Quick join.** Picks the best open lobby for you and joins it. It prefers friends, closer hosts, busier games and matches that are early.
 - **Filters:** search, plus distance, mode, map and language buttons with counts. You can also hide full or password lobbies, show only lobbies that haven't started, show only favorites, and set a minimum player count.
