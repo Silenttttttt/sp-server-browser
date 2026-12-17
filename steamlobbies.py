@@ -1,6 +1,6 @@
 """Read-only Steam lobby lister for Standard Procedures (appid 3585490).
 Uses the public Steam matchmaking API only; never touches game files."""
-import ctypes as C, os, sys, time
+import ctypes as C, json, os, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # works under python -I too
@@ -24,6 +24,16 @@ class LobbyDataUpdate(C.Structure):
 class FriendGameInfo(C.Structure):
     _fields_ = [("gameid", C.c_uint64), ("ip", C.c_uint32), ("gport", C.c_uint16),
                 ("qport", C.c_uint16), ("lobby", C.c_uint64)]
+
+
+def _custom_maps(raw):
+    """1.0.3+: custom_maps is JSON like [["Last Stop","1c5a70044650"], ...] -> list of names."""
+    if not raw:
+        return []
+    try:
+        return [m[0] if isinstance(m, list) else str(m) for m in json.loads(raw)]
+    except (ValueError, TypeError, IndexError):
+        return [raw]
 
 
 class Steam:
@@ -105,9 +115,9 @@ class Steam:
     CAP = 50  # Steam returns at most 50 lobbies per request
     SPLIT = [("mode_name", ["HOSTAGE", "VIP", "TEAM DEATHMATCH", "ARENA", "UNDERCOVER", "FREEPLAY", "___"]),
              ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
-             ("Status", ["NOT STARTED"] + [f"ROUND {i}" for i in range(1, 16)]),
+             ("status", ["NOT STARTED", "LIVE JOIN"] + [f"ROUND {i}" for i in range(1, 26)]),
              ("password_protected", ["true", "false"]),
-             ("version", ["1.0.2", "1.0.1"])]
+             ("version", ["1.0.3", "1.0.2", "1.0.1"])]
 
     def _query(self, tier, filters):
         for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
@@ -155,8 +165,10 @@ class Steam:
             "id": str(lid),  # 64-bit Steam IDs don't survive as JSON numbers in JavaScript
             "tier": tier, "data": data,
             "name": data.get("name", ""), "mode": data.get("mode_name", ""),
-            "level": data.get("level_name", ""), "status": data.get("Status") or data.get("status", ""),  # "Status" since 1.0.2
+            "level": data.get("level_name", ""), "status": data.get("status") or data.get("Status", ""),  # 1.0.2 lobbies used "Status"
             "version": data.get("version", ""),
+            "time_left": data.get("time_left", ""),  # 1.0.3+: "m:ss" left in the current round, "?" if unknown
+            "custom_maps": _custom_maps(data.get("custom_maps")),
             "locked": data.get("password_protected", "").lower() == "true",
             # 1.0.2: hosts can tag a lobby modded (key=SP_modded); the game also treats > 8 slots as modded
             "modded": data.get("key") == "SP_modded" or limit > 8,
@@ -188,7 +200,6 @@ class Steam:
 
 
 if __name__ == "__main__":
-    import json
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles default to cp1252
     s = Steam()

@@ -95,6 +95,9 @@ section.list{display:flex;flex-direction:column;min-height:0}
 .bar{height:4px;background:#26262b;border-radius:3px;margin-top:5px;overflow:hidden}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,#c2161b,#ff4a4f)}
 .status{font-size:13px} .status.ns{color:var(--t0)}
+.tl{display:block;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.tag.desp{border-color:#8f2a1a;color:#ff9b7a;background:#2c120c}
+.tag.cmap{border-color:#1a6b6b;color:#7fe0e0;background:#0b2424}
 .sig{display:flex;align-items:flex-end;gap:2px;height:16px}
 .sig i{width:4px;background:#2c2c31;border-radius:1px}
 .sig i:nth-child(1){height:5px}.sig i:nth-child(2){height:9px}.sig i:nth-child(3){height:12px}.sig i:nth-child(4){height:16px}
@@ -205,7 +208,7 @@ function demoData(){
     ["Undercover Ops","UNDERCOVER","Firm","NOT STARTED",2,8,3,0,[]],["Hostage Rescue PL","HOSTAGE","Firm","ROUND 9",6,8,3,0,[]],
     ["Freeplay sandbox","FREEPLAY","District","ROUND 1",3,8,3,0,[]],["Lobby legal","VIP","Street","ROUND 6",7,8,3,0,[]]];
   return {at:Date.now()/1000,took:4.2,lobbies:rows.map((r,i)=>({id:"10977524330793"+String(8000+i),name:r[0],mode:r[1],level:r[2],status:r[3],members:r[4],limit:r[5],
-    tier:r[6],locked:!!r[7],friends:r[8],version:i===9?"1.0.1":"1.0.2",modded:r[5]>8,data:{name:r[0],mode_name:r[1],level_name:r[2],Status:r[3],version:i===9?"1.0.1":"1.0.2"}}))};
+    tier:r[6],locked:!!r[7],friends:r[8],version:i===9?"1.0.2":"1.0.3",modded:r[5]>8,time_left:r[3].startsWith("ROUND")?`${2+i%5}:${String(i*7%60).padStart(2,"0")}`:"",custom_maps:i===4?["Last Stop","Waterfall Bridge"]:[],data:{name:r[0],mode_name:r[1],level_name:r[2],status:r[3],version:i===9?"1.0.2":"1.0.3"}}))};
 }
 function prep(l){l.mode=MODEALIAS[(l.mode||"").toLowerCase()]||l.mode;l.lang=lang(l.name);l.key=String(l.id);return l}
 async function refreshOne(key,quiet){ // re-read just this lobby from Steam
@@ -254,7 +257,7 @@ function filtered(){
   const f=S.f,q=f.q.trim().toLowerCase();
   return S.lobbies.filter(l=>{
     if(!f.showHidden&&S.hidden.has(favKey(l)))return false;
-    if(q&&![l.name,l.mode,l.level,l.lang,l.status,l.version,l.modded?"modded":"",...l.friends].join(" ").toLowerCase().includes(q))return false;
+    if(q&&![l.name,l.mode,l.level,l.lang,l.status,l.version,l.modded?"modded":"",...(l.custom_maps||[]),...l.friends].join(" ").toLowerCase().includes(q))return false;
     if(f.tiers.length&&!f.tiers.includes(l.tier))return false;
     if(f.modes.length&&!f.modes.includes(real(l.mode)?l.mode:"—"))return false;
     if(f.maps.length&&!f.maps.includes(real(l.level)?l.level:"—"))return false;
@@ -272,6 +275,16 @@ function filtered(){
 const NOTSTARTED=new Set(["NOT STARTED","未开始","НЕ НАЧАТО","НЕ НАЧАЛАСЬ"]);
 const notStarted=s=>NOTSTARTED.has((s||"").toUpperCase());
 function roundNum(s){const m=/(\d+)/.exec(s||"");return notStarted(s)?0:m?+m[1]:99}
+function tlEnd(l){ // 1.0.3+ lobbies publish time_left "m:ss"; turn it into an end time so it can count down locally
+  const m=/^(\d+):(\d\d)$/.exec(l.time_left||""),sec=m?+m[1]*60+ +m[2]:0;  // "0:00" = timer not running (between rounds / lobby)
+  return sec&&!notStarted(l.status)?(l.seenAt||Date.now())+sec*1000:null}
+function fmtLeft(end){const s=Math.max(0,Math.round((end-Date.now())/1000));return s?`${Math.floor(s/60)}:${String(s%60).padStart(2,"0")} left`:"round ending"}
+const desperate=l=>l.mode==="HOSTAGE"&&roundNum(l.status)>15&&roundNum(l.status)<99;  // 1.0.3: Hostage turns attack/defense after 15 rounds
+function statusHtml(l){
+  const st=notStarted(l.status)?'<span class="status ns">Not started</span>':real(l.status)?`<span class="status">${esc(l.status.charAt(0)+l.status.slice(1).toLowerCase())}</span>`:'<span class="status idle">—</span>';
+  const end=tlEnd(l);
+  return st+(desperate(l)?' <span class="tag desp" title="Hostage after round 15: attack/defense, no dealing">DESPERATION</span>':"")+(end?`<span class="tl" data-end="${end}">${fmtLeft(end)}</span>`:"");
+}
 const oldVer=l=>!!(S.myVer&&l.version&&l.version!==S.myVer);  // lobby on a different game version than the installed one
 function score(l){ // for Quick join + default sort: friends, close, lively but not full, not too far into the match
   const open=l.limit-l.members;return (l.friends.length?1000:0)+(S.favs.has(favKey(l))?300:0)-l.tier*120+Math.min(l.members,12)*9+(open>0?20:-500)-(l.locked?400:0)-(l.modded?150:0)-(oldVer(l)?600:0)-Math.min(roundNum(l.status),12)*2}
@@ -298,17 +311,16 @@ function thumb(l,cls="thumb"){const src=MAPIMG[(l.level||"").toLowerCase()];retu
 function row(l){
   const full=l.limit>0&&l.members>=l.limit,fav=S.favs.has(favKey(l)),prev=S.prev.get(l.id),dd=prev==null?0:l.members-prev;
   const isNew=S.prev.size&&prev==null&&Date.now()-S.firstSeen[l.key]<9e4;
-  const st=notStarted(l.status)?'<span class="status ns">Not started</span>':real(l.status)?`<span class="status">${esc(l.status.charAt(0)+l.status.slice(1).toLowerCase())}</span>`:'<span class="status idle">—</span>';
   return `<div class="row ${S.sel===l.key?"sel":""} ${l.friends.length?"friend":""} ${full?"full":""}" data-id="${l.key}">
     <button class="star ${fav?"on":""}" data-fav="${l.key}" title="Favorite (matches by lobby name) [F]">${fav?"★":"☆"}</button>
     ${thumb(l)}
     <div class="name"><div class="t">${esc(l.name||"(unnamed lobby)")}</div><div class="s">
-      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.modded?'<span class="tag mod" title="Host tagged it modded, or it has more than 8 slots">🔧 MODDED</span>':""}${oldVer(l)?`<span class="tag ver" title="Your game is v${esc(S.myVer)}">v${esc(l.version)}</span>`:""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
+      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.modded?'<span class="tag mod" title="Host tagged it modded, or it has more than 8 slots">🔧 MODDED</span>':""}${l.custom_maps?.length?`<span class="tag cmap" title="${esc(l.custom_maps.join(", "))}">🗺 CUSTOM MAPS</span>`:""}${oldVer(l)?`<span class="tag ver" title="Your game is v${esc(S.myVer)}">v${esc(l.version)}</span>`:""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
       ${S.watch.has(l.key)?'<span class="tag new">🔔 WATCHING</span>':""}<span>${real(l.level)?esc(l.level):"Map not picked"}</span></div></div>
     <div class="mode ${real(l.mode)?"":"none"}">${real(l.mode)?esc(l.mode):"Choosing"}</div>
     <div class="players"><span class="num">${l.members}</span><span class="lim">/${l.limit}</span>${dd?`<span class="delta ${dd>0?"up":"down"}">${dd>0?"▲":"▼"}${Math.abs(dd)}</span>`:""}
       <div class="bar"><i style="width:${l.limit?Math.min(100,l.members/l.limit*100):0}%"></i></div></div>
-    <div>${st}</div>
+    <div>${statusHtml(l)}</div>
     <div class="dist">${sig(l.tier)}<div class="l" style="color:${TIERS[l.tier].c}">${TIERS[l.tier].n}<small>${TIERS[l.tier].ms}</small></div></div>
     <div class="lang">${esc(l.lang)||'<span style="color:var(--faint)">—</span>'}</div></div>`;
 }
@@ -330,7 +342,8 @@ function renderDetail(){
     </div>
     <div class="kv">
       <div>Players</div><div><b>${l.members}</b> / ${l.limit}${full?" (full)":""}</div>
-      <div>Status</div><div>${real(l.status)?esc(l.status):"—"}</div>
+      <div>Status</div><div>${real(l.status)?esc(l.status):"—"}${tlEnd(l)?` · <span class="tl" style="display:inline" data-end="${tlEnd(l)}">${fmtLeft(tlEnd(l))}</span>`:""}${desperate(l)?' <span class="tag desp">DESPERATION</span>':""}</div>
+      <div>Custom maps</div><div>${l.custom_maps?.length?esc(l.custom_maps.join(", ")):"None"}</div>
       <div>Distance</div><div style="color:${TIERS[l.tier].c}">${TIERS[l.tier].n} · ${TIERS[l.tier].ms}</div>
       <div>Password</div><div>${l.locked?"🔒 Yes — the game will ask":"No"}</div>
       <div>Language</div><div>${l.lang||"Unknown"}</div>
@@ -400,6 +413,7 @@ setInterval(()=>{ // countdown ring + auto refresh
   if(left<=0&&!S.loading&&!document.hidden)load(true);
 },250);
 setInterval(()=>{if(S.sel&&!document.hidden&&!DEMO)refreshOne(S.sel,true)},8000); // keep the open lobby live
+setInterval(()=>{for(const e of document.querySelectorAll(".tl[data-end]"))e.textContent=fmtLeft(+e.dataset.end)},1000); // round timers tick down between refreshes
 setInterval(()=>{const b=$("#dRef");const l=S.lobbies.find(x=>x.key===S.sel);if(b&&l&&!S.oneBusy)b.querySelector("span").textContent=`· ${Math.max(0,Math.round((Date.now()-(l.seenAt||S.at))/1000))}s ago`},1000);
 async function status(){try{const d=await(await fetch("/api/status")).json();$("#gameDot").classList.toggle("on",d.game_running);$("#gameTxt").textContent=(d.game_running?"Game running":"Game closed")+(d.version?" · v"+d.version:"");
   if(d.version!==S.myVer){S.myVer=d.version||null;render()}}catch{}}
