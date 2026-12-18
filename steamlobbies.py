@@ -26,6 +26,18 @@ class FriendGameInfo(C.Structure):
                 ("qport", C.c_uint16), ("lobby", C.c_uint64)]
 
 
+# 1.0.4 lobby tags. The game publishes them as tags="rp,comp,mic," (short codes, trailing comma).
+# "enemy" is the code for Experts Only: the other four codes match their names, and it is the only one left.
+TAGS = {"rp": "Roleplay Encouraged", "comp": "Competitive", "friendly": "Beginner Friendly",
+        "enemy": "Experts Only", "mic": "Microphone Required"}
+
+
+def _tags(data):
+    """Lobby tags as display names (unknown future codes are passed through as-is)."""
+    codes = [c.strip() for c in (data.get("tags") or "").split(",") if c.strip()]
+    return list(dict.fromkeys(TAGS.get(c.lower(), c) for c in codes))
+
+
 def _custom_maps(raw):
     """1.0.3+: custom_maps is JSON like [["Last Stop","1c5a70044650"], ...] -> list of names."""
     if not raw:
@@ -50,6 +62,12 @@ class Steam:
         if r != 0:
             raise RuntimeError(f"Steam init failed ({r}): {err.value.decode(errors='replace')} - is Steam running?")
         f("SteamAPI_ManualDispatch_Init", None)()
+        user = next((n for n in ("SteamAPI_SteamUser_v023", "SteamAPI_SteamUser_v022", "SteamAPI_SteamUser_v021") if hasattr(L, n)), None)
+        if user and hasattr(L, "SteamAPI_ISteamUser_BLoggedOn") and \
+                not f("SteamAPI_ISteamUser_BLoggedOn", C.c_bool, P)(f(user, P)()):
+            self.shutdown()
+            raise RuntimeError("Steam is offline (not logged on to Steam's servers). "
+                               "Open Steam and go online, or log in again if your account was used elsewhere.")
         self.pipe = f("SteamAPI_GetHSteamPipe", C.c_int32)()
         self.run_frame = f("SteamAPI_ManualDispatch_RunFrame", None, C.c_int32)
         self.next_cb = f("SteamAPI_ManualDispatch_GetNextCallback", C.c_bool, C.c_int32, C.POINTER(CallbackMsg))
@@ -117,7 +135,7 @@ class Steam:
              ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
              ("status", ["NOT STARTED", "LIVE JOIN"] + [f"ROUND {i}" for i in range(1, 26)]),
              ("password_protected", ["true", "false"]),
-             ("version", ["1.0.3", "1.0.2", "1.0.1"])]
+             ("version", ["1.0.4", "1.0.3", "1.0.2"])]
 
     def _query(self, tier, filters):
         for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
@@ -175,6 +193,7 @@ class Steam:
             "version": data.get("version", ""),
             "time_left": data.get("time_left", ""),  # 1.0.3+: "m:ss" left in the current round, "?" if unknown
             "custom_maps": _custom_maps(data.get("custom_maps")),
+            "tags": _tags(data),
             "locked": data.get("password_protected", "").lower() == "true",
             # 1.0.2: hosts can tag a lobby modded (key=SP_modded); the game also treats > 8 slots as modded
             "modded": data.get("key") == "SP_modded" or limit > 8,

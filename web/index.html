@@ -97,6 +97,7 @@ section.list{display:flex;flex-direction:column;min-height:0}
 .status{font-size:13px} .status.ns{color:var(--t0)}
 .tl{display:block;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
 .tag.desp{border-color:#8f2a1a;color:#ff9b7a;background:#2c120c}
+.tag.lt{border-color:#3a3a41;color:#e6e6ea;background:#202024;font-weight:600}
 .tag.cmap{border-color:#1a6b6b;color:#7fe0e0;background:#0b2424}
 .sig{display:flex;align-items:flex-end;gap:2px;height:16px}
 .sig i{width:4px;background:#2c2c31;border-radius:1px}
@@ -151,6 +152,8 @@ kbd{font:11px ui-monospace,monospace;border:1px solid #3a3a41;border-bottom-widt
       <div class="toggles" id="tiers"></div>
       <h4>Mode</h4>
       <div class="toggles" id="modes"></div>
+      <h4>Tags</h4>
+      <div class="toggles" id="tags"></div>
       <h4>Map</h4>
       <div class="toggles" id="maps"></div>
       <h4>Language</h4>
@@ -196,7 +199,7 @@ const store={get(k,d){try{const v=localStorage.getItem("spb."+k);return v==null?
 
 const S={lobbies:[],prev:new Map(),firstSeen:store.get("firstSeen",{}),sel:null,loading:false,at:0,took:0,
   sort:store.get("sort",{k:"default",asc:false}),
-  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:true,hideLocked:true,hideModded:false,myVer:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30,range:2},store.get("filters",{})),
+  f:Object.assign({q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],tags:[],hideFull:true,hideLocked:true,hideModded:false,myVer:true,notStarted:false,favOnly:false,showHidden:false,minP:0,auto:30,range:2},store.get("filters",{})),
   favs:new Set(store.get("favs",[])),hidden:new Set(store.get("hidden",[])),watch:new Set(),nextAt:0};
 S.f.q=new URLSearchParams(location.hash.slice(1)).get("q")||"";  // #q=… deep-links a search
 
@@ -210,7 +213,7 @@ function demoData(){
     ["Undercover Ops","UNDERCOVER","Firm","NOT STARTED",2,8,3,0,[]],["Hostage Rescue PL","HOSTAGE","Firm","ROUND 9",6,8,3,0,[]],
     ["Freeplay sandbox","FREEPLAY","District","ROUND 1",3,8,3,0,[]],["Lobby legal","VIP","Street","ROUND 6",7,8,3,0,[]]];
   return {at:Date.now()/1000,took:4.2,lobbies:rows.map((r,i)=>({id:"10977524330793"+String(8000+i),name:r[0],mode:r[1],level:r[2],status:r[3],members:r[4],limit:r[5],
-    tier:r[6],locked:!!r[7],friends:r[8],version:i===9?"1.0.2":"1.0.3",modded:r[5]>8,time_left:r[3].startsWith("ROUND")?`${2+i%5}:${String(i*7%60).padStart(2,"0")}`:"",custom_maps:i===4?["Last Stop","Waterfall Bridge"]:[],data:{name:r[0],mode_name:r[1],level_name:r[2],status:r[3],version:i===9?"1.0.2":"1.0.3"}}))};
+    tier:r[6],locked:!!r[7],friends:r[8],version:i===9?"1.0.0":S.myVer||"1.0.4",modded:r[5]>8,time_left:r[3].startsWith("ROUND")?`${2+i%5}:${String(i*7%60).padStart(2,"0")}`:"",custom_maps:i===4?["Last Stop","Waterfall Bridge"]:[],tags:[[],["Competitive"],["Beginner Friendly","Microphone Required"],[],["Roleplay Encouraged"]][i%5],data:{name:r[0],mode_name:r[1],level_name:r[2],status:r[3],version:i===9?"1.0.0":S.myVer||"1.0.4"}}))};
 }
 function prep(l){l.mode=MODEALIAS[(l.mode||"").toLowerCase()]||l.mode;l.lang=lang(l.name);l.key=String(l.id);return l}
 async function refreshOne(key,quiet){ // re-read just this lobby from Steam
@@ -240,7 +243,7 @@ if(!S.firstSeen[l.key])S.firstSeen[l.key]=now}
     const live=new Set(d.lobbies.map(l=>l.key));for(const k in S.firstSeen)if(!live.has(k)&&now-S.firstSeen[k]>36e5)delete S.firstSeen[k];
     store.set("firstSeen",S.firstSeen);
     S.lobbies=d.lobbies;S.at=d.at*1000;S.took=d.took;$("#err").innerHTML="";
-    S.warn=d.warning?"Steam didn't answer that refresh — showing the previous list":d.partial?"Steam skipped part of the list this time — some lobbies may be missing":"";
+    S.warn=d.warning?(/offline/i.test(d.warning)?`Steam is offline — showing the list from ${new Date(d.at*1000).toLocaleTimeString()}. Open Steam and go online (it logs out if your account signs in somewhere else)`:"Steam didn't answer that refresh — showing the previous list"):d.partial?"Steam skipped part of the list this time — some lobbies may be missing":"";
     checkWatches();
   }catch(e){$("#err").innerHTML=`<div class="err">Couldn't reach Steam: ${esc(e.message)}</div>`}
   S.loading=false;$("#refreshBtn").disabled=false;$("#refreshBtn").textContent="⟳ Refresh";
@@ -260,7 +263,7 @@ function filtered(){
   const f=S.f,q=f.q.trim().toLowerCase();
   return S.lobbies.filter(l=>{
     if(!f.showHidden&&S.hidden.has(favKey(l)))return false;
-    if(q&&![l.name,l.mode,l.level,l.lang,l.status,l.version,l.modded?"modded":"",...(l.custom_maps||[]),...l.friends].join(" ").toLowerCase().includes(q))return false;
+    if(q&&![l.name,l.mode,l.level,l.lang,l.status,l.version,l.modded?"modded":"",...(l.tags||[]),...(l.custom_maps||[]),...l.friends].join(" ").toLowerCase().includes(q))return false;
     if(l.tier>f.range)return false;
     if(f.tiers.length&&!f.tiers.includes(l.tier))return false;
     if(f.modes.length&&!f.modes.includes(real(l.mode)?l.mode:"—"))return false;
@@ -269,6 +272,7 @@ function filtered(){
     if(f.hideFull&&l.limit>0&&l.members>=l.limit)return false;
     if(f.hideLocked&&l.locked)return false;
     if(f.hideModded&&l.modded)return false;
+    if(f.tags.length&&!f.tags.every(t=>(l.tags||[]).includes(t)))return false;  // all picked tags, like the game's filter
     if(f.vers.length&&!f.vers.includes(l.version||"?"))return false;
     if(f.myVer&&oldVer(l))return false;
     if(f.notStarted&&!notStarted(l.status))return false;
@@ -279,6 +283,8 @@ function filtered(){
 const NOTSTARTED=new Set(["NOT STARTED","未开始","НЕ НАЧАТО","НЕ НАЧАЛАСЬ"]);
 const notStarted=s=>NOTSTARTED.has((s||"").toUpperCase());
 function roundNum(s){const m=/(\d+)/.exec(s||"");return notStarted(s)?0:m?+m[1]:99}
+const TAGEMO={"Roleplay Encouraged":"🎭","Competitive":"🏆","Beginner Friendly":"🌱","Experts Only":"🎯","Microphone Required":"🎙"};
+const tagPills=l=>(l.tags||[]).map(t=>`<span class="tag lt">${TAGEMO[t]||"#"} ${esc(t.toUpperCase())}</span>`).join("");
 function tlEnd(l){ // 1.0.3+ lobbies publish time_left "m:ss"; turn it into an end time so it can count down locally
   const m=/^(\d+):(\d\d)$/.exec(l.time_left||""),sec=m?+m[1]*60+ +m[2]:0;  // "0:00" = timer not running (between rounds / lobby)
   return sec&&!notStarted(l.status)?(l.seenAt||Date.now())+sec*1000:null}
@@ -307,6 +313,9 @@ function renderSide(){
   const tc=counts(l=>l.tier);toggleGroup($("#tiers"),S.f.tiers,TIERS.slice(0,S.f.range+1).map((t,i)=>[i,t.n,tc.get(i)||0,"t"+i]));
   const mc=counts(l=>real(l.mode)?l.mode:"—");toggleGroup($("#modes"),S.f.modes,[...mc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),n]));
   const pc=counts(l=>real(l.level)?l.level:"—");toggleGroup($("#maps"),S.f.maps,[...pc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="—"?"Choosing":v,n]));
+  const TAGS=["Roleplay Encouraged","Competitive","Beginner Friendly","Experts Only","Microphone Required"],tg=new Map();
+  for(const l of S.lobbies)for(const t of l.tags||[])tg.set(t,(tg.get(t)||0)+1);
+  toggleGroup($("#tags"),S.f.tags,[...new Set([...TAGS,...tg.keys()])].map(t=>[t,TAGEMO[t]?TAGEMO[t]+" "+t:t,tg.get(t)||0]));
   const vc=counts(l=>l.version||"?");toggleGroup($("#vers"),S.f.vers,[...vc].sort((a,b)=>b[0]>a[0]?1:-1).map(([v,n])=>[v,v==="?"?"Unknown":"v"+v+(v===S.myVer?" (yours)":""),n]));
   const lc=counts(l=>l.lang||"?");toggleGroup($("#langs"),S.f.langs,[...lc].sort((a,b)=>b[1]-a[1]).map(([v,n])=>[v,v==="?"?"Unknown":v,n]));
 }
@@ -319,7 +328,7 @@ function row(l){
     <button class="star ${fav?"on":""}" data-fav="${l.key}" title="Favorite (matches by lobby name) [F]">${fav?"★":"☆"}</button>
     ${thumb(l)}
     <div class="name"><div class="t">${esc(l.name||"(unnamed lobby)")}</div><div class="s">
-      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.modded?'<span class="tag mod" title="Host tagged it modded, or it has more than 8 slots">🔧 MODDED</span>':""}${l.custom_maps?.length?`<span class="tag cmap" title="${esc(l.custom_maps.join(", "))}">🗺 CUSTOM MAPS</span>`:""}${oldVer(l)?`<span class="tag ver" title="Your game is v${esc(S.myVer)}">v${esc(l.version)}</span>`:""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
+      ${l.locked?'<span class="tag lock">🔒 PASSWORD</span>':""}${l.modded?'<span class="tag mod" title="Host tagged it modded, or it has more than 8 slots">🔧 MODDED</span>':""}${tagPills(l)}${l.custom_maps?.length?`<span class="tag cmap" title="${esc(l.custom_maps.join(", "))}">🗺 CUSTOM MAPS</span>`:""}${oldVer(l)?`<span class="tag ver" title="Your game is v${esc(S.myVer)}">v${esc(l.version)}</span>`:""}${l.friends.length?`<span class="tag fr">👥 ${esc(l.friends.join(", "))}</span>`:""}${isNew?'<span class="tag new">NEW</span>':""}
       ${S.watch.has(l.key)?'<span class="tag new">🔔 WATCHING</span>':""}<span>${real(l.level)?esc(l.level):"Map not picked"}</span></div></div>
     <div class="mode ${real(l.mode)?"":"none"}">${real(l.mode)?esc(l.mode):"Choosing"}</div>
     <div class="players"><span class="num">${l.members}</span><span class="lim">/${l.limit}</span>${dd?`<span class="delta ${dd>0?"up":"down"}">${dd>0?"▲":"▼"}${Math.abs(dd)}</span>`:""}
@@ -347,6 +356,7 @@ function renderDetail(){
     <div class="kv">
       <div>Players</div><div><b>${l.members}</b> / ${l.limit}${full?" (full)":""}</div>
       <div>Status</div><div>${real(l.status)?esc(l.status):"—"}${tlEnd(l)?` · <span class="tl" style="display:inline" data-end="${tlEnd(l)}">${fmtLeft(tlEnd(l))}</span>`:""}${desperate(l)?' <span class="tag desp">DESPERATION</span>':""}</div>
+      <div>Tags</div><div>${l.tags?.length?esc(l.tags.join(", ")):"None"}</div>
       <div>Custom maps</div><div>${l.custom_maps?.length?esc(l.custom_maps.join(", ")):"None"}</div>
       <div>Distance</div><div style="color:${TIERS[l.tier].c}">${TIERS[l.tier].n} · ${TIERS[l.tier].ms}</div>
       <div>Password</div><div>${l.locked?"🔒 Yes — the game will ask":"No"}</div>
@@ -381,7 +391,7 @@ async function join(l){
 }
 function copyId(l){navigator.clipboard.writeText(l.key).then(()=>toast("Lobby ID copied — paste it in the game's DIRECT CONNECT box"),()=>toast(l.key))}
 function toggleFav(l){const k=favKey(l);S.favs.has(k)?S.favs.delete(k):S.favs.add(k);store.set("favs",[...S.favs]);render()}
-function resetF(){Object.assign(S.f,{q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],hideFull:false,hideLocked:false,hideModded:false,myVer:false,notStarted:false,favOnly:false,showHidden:false,minP:0});$("#q").value="";syncInputs();saveF();render()}
+function resetF(){Object.assign(S.f,{q:"",tiers:[],modes:[],maps:[],langs:[],vers:[],tags:[],hideFull:false,hideLocked:false,hideModded:false,myVer:false,notStarted:false,favOnly:false,showHidden:false,minP:0});$("#q").value="";syncInputs();saveF();render()}
 window.resetF=resetF;
 function syncInputs(){for(const id of ["hideFull","hideLocked","hideModded","myVer","notStarted","favOnly","showHidden"])$("#"+id).checked=S.f[id];$("#minP").value=S.f.minP;$("#minPv").textContent=S.f.minP;$("#autoSel").value=S.f.auto;$("#rangeSel").value=S.f.range}
 
