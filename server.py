@@ -124,6 +124,9 @@ class H(SimpleHTTPRequestHandler):
             was_running = game_running()
             open_url(f"steam://joinlobby/{APPID}/{int(body['id'])}")
             self._json({"ok": True, "launched_game": not was_running})
+        elif self.path == "/api/profile":  # opens the player's profile in the Steam client
+            open_url(f"steam://url/SteamIDPage/{int(body['id'])}")
+            self._json({"ok": True})
         else:
             self._json({"error": "not found"}, 404)
 

@@ -127,7 +127,7 @@ class Steam:
             fid = self.friend_by_index(self.fr, i, 4)
             g = FriendGameInfo()
             if self.friend_game(self.fr, fid, C.byref(g)) and g.lobby:
-                out.setdefault(g.lobby, []).append(self._s(self.friend_name(self.fr, fid)))
+                out.setdefault(g.lobby, []).append((self._s(self.friend_name(self.fr, fid)), str(fid)))
         return out
 
     CAP = 50  # Steam returns at most 50 lobbies per request
@@ -135,7 +135,7 @@ class Steam:
              ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
              ("status", ["NOT STARTED", "LIVE JOIN"] + [f"ROUND {i}" for i in range(1, 26)]),
              ("password_protected", ["true", "false"]),
-             ("version", ["1.0.4", "1.0.3", "1.0.2"])]
+             ("version", ["1.0.5", "1.0.4", "1.0.3", "1.0.2"])]
 
     def _query(self, tier, filters):
         for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
@@ -198,7 +198,8 @@ class Steam:
             # 1.0.2: hosts can tag a lobby modded (key=SP_modded); the game also treats > 8 slots as modded
             "modded": data.get("key") == "SP_modded" or limit > 8,
             "members": self.members(self.mm, lid), "limit": limit,
-            "friends": friends.get(lid, []),
+            "friends": [n for n, _ in friends.get(lid, [])],
+            "friend_ids": [i for _, i in friends.get(lid, [])],  # for "View profile" (Steam IDs as strings)
         }
 
     def refresh_one(self, lid, timeout=5.0):

@@ -17,7 +17,7 @@ A better lobby browser for [Standard Procedures](https://store.steampowered.com/
 - **Game version.** Shows your installed version (read from the game's files) and each lobby's version. Lobbies on another version are flagged and hidden by default ("Only my game version"), since joining them usually fails. There's also a version filter.
 - **Round timer** (game 1.0.3+): time left in the current round, counting down live. Hostage lobbies past round 15 get a **DESPERATION** tag (attack/defense rounds). Lobbies with **custom maps** are tagged and list them in the details panel, and the map names are searchable.
 - **Lobby tags** (game 1.0.4+): Roleplay Encouraged, Competitive, Beginner Friendly, Experts Only and Microphone Required show on each lobby, and the Tags filter keeps lobbies that have every tag you pick (the same rule as the game's filter).
-- **Friends** in a lobby are highlighted and listed first.
+- **Friends** in a lobby are highlighted and listed first. Click a friend's name in the details panel to open their Steam profile.
 - **Favorites** (★), per-lobby **hide**, and **alert me when a slot opens** for full lobbies, with a beep and a notification.
 - Player changes since the last refresh (▲/▼), a **NEW** tag, and the lobby's raw data.
 - Auto-refresh with a countdown, plus a manual Refresh button. **Refresh a single lobby** from its detail panel; the open lobby also updates by itself every 8 seconds.
