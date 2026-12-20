@@ -135,7 +135,7 @@ class Steam:
              ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
              ("status", ["NOT STARTED", "LIVE JOIN"] + [f"ROUND {i}" for i in range(1, 26)]),
              ("password_protected", ["true", "false"]),
-             ("version", ["1.0.5", "1.0.4", "1.0.3", "1.0.2"])]
+             ("version", ["1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2"])]
 
     def _query(self, tier, filters):
         for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
