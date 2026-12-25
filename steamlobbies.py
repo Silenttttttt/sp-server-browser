@@ -9,6 +9,39 @@ from steampaths import APPID, find_steam_api  # noqa: E402
 TIERS = ["Close", "Region", "Far", "World"]  # Steam distance filters 0..3
 
 
+# Game 1.0.8 stopped storing free text in lobby data: mode_name / level_name are indices into the game's
+# Globals.gamemode_references / level_references (0 = none picked), status is the round number (-1 = not
+# started). Same order as the game's lists (res://tools/autoload/globals.gd, 1.0.8).
+MODES = {1: "HOSTAGE", 2: "VIP", 3: "TEAM DEATHMATCH", 4: "ARENA", 5: "UNDERCOVER", 6: "FREEPLAY"}
+LEVELS = {1: "Street", 2: "District", 3: "Pipes", 4: "Firm"}
+
+
+def _index(v):
+    v = (v or "").strip()
+    return int(v) if v.lstrip("-").isdigit() else None
+
+
+def _decode_mode(v):
+    i = _index(v)
+    if i is None:
+        return v or ""          # pre-1.0.8 lobby: already a name
+    return MODES.get(i, f"MODE {i}" if i > 0 else "")
+
+
+def _decode_level(v):
+    i = _index(v)
+    if i is None:
+        return v or ""
+    return LEVELS.get(i, f"Map {i}" if i > 0 else "")
+
+
+def _decode_status(v):
+    i = _index(v)
+    if i is None:
+        return v or ""
+    return "NOT STARTED" if i < 0 else f"ROUND {i}"   # the game's own lobby list shows exactly this
+
+
 class CallbackMsg(C.Structure):
     _fields_ = [("user", C.c_int32), ("id", C.c_int), ("param", C.c_void_p), ("size", C.c_int)]
 
@@ -131,11 +164,13 @@ class Steam:
         return out
 
     CAP = 50  # Steam returns at most 50 lobbies per request
-    SPLIT = [("mode_name", ["HOSTAGE", "VIP", "TEAM DEATHMATCH", "ARENA", "UNDERCOVER", "FREEPLAY", "___"]),
-             ("level_name", ["Street", "Firm", "District", "Pipes", "___"]),
-             ("status", ["NOT STARTED", "LIVE JOIN"] + [f"ROUND {i}" for i in range(1, 26)]),
+    # 1.0.8+ lobbies store mode/level as indices and status as a round number (see _decode below);
+    # older lobbies still store the names, so both forms are seeds.
+    SPLIT = [("mode_name", [str(i) for i in MODES] + list(MODES.values()) + ["___"]),
+             ("level_name", [str(i) for i in LEVELS] + list(LEVELS.values()) + ["___"]),
+             ("status", ["-1"] + [str(i) for i in range(0, 26)] + ["NOT STARTED", "LIVE JOIN"] + [f"ROUND {i}" for i in range(1, 26)]),
              ("password_protected", ["true", "false"]),
-             ("version", ["1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2"])]
+             ("version", ["1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2"])]
 
     def _query(self, tier, filters):
         for _attempt in range(3):  # Steam occasionally drops a lobby-list request; just ask again
@@ -188,8 +223,9 @@ class Steam:
         return {
             "id": str(lid),  # 64-bit Steam IDs don't survive as JSON numbers in JavaScript
             "tier": tier, "data": data,
-            "name": data.get("name", ""), "mode": data.get("mode_name", ""),
-            "level": data.get("level_name", ""), "status": data.get("status") or data.get("Status", ""),  # 1.0.2 lobbies used "Status"
+            "name": data.get("name", ""), "mode": _decode_mode(data.get("mode_name", "")),
+            "level": _decode_level(data.get("level_name", "")),
+            "status": _decode_status(data.get("status") or data.get("Status", "")),  # 1.0.2 lobbies used "Status"
             "version": data.get("version", ""),
             "time_left": data.get("time_left", ""),  # 1.0.3+: "m:ss" left in the current round, "?" if unknown
             "custom_maps": _custom_maps(data.get("custom_maps")),
